@@ -4,3 +4,10 @@
 *.sock
 /nixos.img
 /nixos.img.tmp
+/module/*.ko
+/module/*.o
+/module/*.mod
+/module/*.mod.c
+/module/.*.cmd
+/module/modules.order
+/module/Module.symvers

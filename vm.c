@@ -12,6 +12,11 @@
 #define VCPUS 4
 #define RAM_MIB 4096
 
+// For VM_KERNEL: libkrun's default command line, without `nomodule`.
+#define KERNEL_CMDLINE \
+    "reboot=k panic=-1 panic_print=0 console=hvc0 rootfstype=virtiofs rw quiet no-kvmapf " \
+    "init=/init.krun"
+
 // The guest connects to CID 2 on this port and reaches a host listener on the socket.
 #define VSOCK_TO_HOST_PORT 1024
 #define VSOCK_TO_HOST_SOCK "vsock-host.sock"
@@ -75,6 +80,13 @@ int main(int argc, char **argv) {
     int ctx = krun_create_ctx();
     CHECK(ctx);
     CHECK(krun_set_vm_config(ctx, VCPUS, RAM_MIB));
+
+    // Optional: boot this kernel Image instead of libkrunfw's.
+    const char *kernel = getenv("VM_KERNEL");
+    if (kernel) CHECK(krun_set_kernel(ctx, kernel, KRUN_KERNEL_FORMAT_RAW, NULL, KERNEL_CMDLINE));
+    // Optional: share this directory with the guest, read-only, as virtiofs "share".
+    const char *share = getenv("VM_SHARE");
+    if (share) CHECK(krun_add_virtiofs3(ctx, "share", share, 0, true));
 
     CHECK(krun_add_disk(ctx, "root", disk, false));
     CHECK(krun_set_root_disk_remount(ctx, "/dev/vda", "ext4", NULL));

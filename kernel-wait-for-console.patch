@@ -1,0 +1,21 @@
+Wait for the virtio console before starting init.
+
+virtio_console registers hvc0 asynchronously. A small kernel can get to
+console_on_rootfs() first. Init then starts without stdin, stdout and stderr,
+which breaks the way libkrun's init redirects them.
+
+--- a/init/main.c
++++ b/init/main.c
+@@ -1703,6 +1703,12 @@
+ {
+ 	struct file *file = filp_open("/dev/console", O_RDWR, 0);
+ 
++	/* virtio_console registers hvc0 from a work item: wait up to 1s for it. */
++	for (int i = 0; IS_ERR(file) && i < 1000; i++) {
++		usleep_range(1000, 1100);
++		file = filp_open("/dev/console", O_RDWR, 0);
++	}
++
+ 	if (IS_ERR(file)) {
+ 		pr_err("Warning: unable to open an initial console.\n");
+ 		return;

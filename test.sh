@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Boots rootfs.img and checks CPUs, memory, root disk, network and vsock,
 # then boots nixos.img and checks systemd and the network.
-# Run with `make test` inside `nix develop`.
+# Run with `make test` inside `nix develop`, or inside `nix develop .#kernel`
+# to also check our kernel and the example module.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -46,6 +47,12 @@ expect '^from-guest' "$tmp/from-guest"
 [ "$reply" = from-guest-listener ] || { echo "FAIL: host to guest vsock: '$reply'" >&2; exit 1; }
 expect '^done=ok' "$tmp/out"
 
+load=
+if [ -n "${KDIR:-}" ]; then
+    make -C module
+    load='echo kernel=$(uname -r); mkdir -p /mnt; mount -t virtiofs share /mnt && insmod /mnt/hello.ko; echo mod=$(dmesg | grep -c "hello from a module"); '
+fi
+
 # NixOS only takes input on its console, so type into a pseudo-terminal.
 mkfifo "$tmp/in"
 timeout 90 script -qfec './vm nixos.img /init' /dev/null <"$tmp/in" >"$tmp/nixos" 2>&1 &
@@ -55,10 +62,14 @@ for _ in $(seq 300); do
     sleep 0.2
 done
 sleep 2
-echo 'echo state=$(systemctl is-system-running --wait); echo http=$(curl -so /dev/null -w %{http_code} https://cache.nixos.org/nix-cache-info); poweroff' >&3
+echo "$load"'echo state=$(systemctl is-system-running --wait); echo http=$(curl -so /dev/null -w %{http_code} https://cache.nixos.org/nix-cache-info); poweroff' >&3
 wait $! || true
 exec 3>&-
 cat "$tmp/nixos"
 expect 'state=running' "$tmp/nixos"
 expect 'http=200' "$tmp/nixos"
+if [ -n "$load" ]; then
+    expect 'kernel=7\.4' "$tmp/nixos"
+    expect 'mod=1' "$tmp/nixos"
+fi
 echo PASS

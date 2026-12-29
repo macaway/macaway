@@ -11,8 +11,8 @@
   nixpkgs.hostPlatform = "aarch64-linux";
   system.stateVersion = "26.11";
 
-  # libkrun brings its own kernel (libkrunfw, without modules) and starts /init
-  # on the disk, so there is no kernel, initrd or boot loader here.
+  # The host passes the kernel (libkrunfw's, or the flake's `kernel`) and starts
+  # /init on the disk, so there is no kernel, initrd or boot loader here.
   boot.kernel.enable = false;
   boot.initrd.enable = false;
   boot.loader.grub.enable = false;
@@ -28,7 +28,10 @@
   networking.nftables.enable = true;
   networking.dhcpcd.denyInterfaces = [ "dummy0" ];
   services.getty.autologinUser = "root";
-  environment.systemPackages = [ pkgs.socat ];
+  environment.systemPackages = [
+    pkgs.kmod
+    pkgs.socat
+  ];
 
   # Register the store paths of the image in the Nix database on first boot.
   boot.postBootCommands = ''
