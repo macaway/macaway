@@ -1,4 +1,5 @@
 /vm
+/Image
 /*.img
 /*.img.tmp
 /*.img.old

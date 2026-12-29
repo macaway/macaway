@@ -12,10 +12,19 @@ The disk keeps its changes between runs. Delete `nixos.img` to start over, and s
 
 ## macOS
 
-`nix develop` and `make run` also work on a Mac, with libkrun's kernel. Two things do not:
+`nix develop` and `make run` also work on a Mac. The image and our kernel contain Linux programs, so a Mac cannot build them without a Linux builder. Build them on an aarch64 Linux machine with Nix, and copy them here:
 
-- The image contains Linux programs, so a Mac cannot build it without a Linux builder. Build `nixos.img` on Linux and copy it here before `make run`.
-- `nix develop .#kernel`, `wulkan-host`, and `make test` are Linux-only so far.
+```sh
+nix build .#nixos-disk -o disk && nix build .#kernel -o kernel   # on Linux, in a copy of this repository
+scp linux:workvm/disk nixos.img && chmod u+w nixos.img           # on the Mac
+truncate -s 8G nixos.img                                         # room to grow, never smaller than the image
+scp linux:workvm/kernel/Image Image
+VM_KERNEL=Image VM_POOL=pool make run
+```
+
+Without `VM_KERNEL`, the VM boots libkrun's kernel. `VM_POOL` is the memory for wulkan, see below. It needs `libkrun-macos-dax.patch`, which the flake applies: without it, the guest hangs when it first uses that memory.
+
+`nix develop .#kernel`, `wulkan-host`, and `make test` are Linux-only so far.
 
 `vm` starts gvproxy and stops it when the VM ends. Its log is `$TMPDIR/vm-gvproxy.log`.
 
@@ -91,7 +100,7 @@ The host is virglrenderer's Venus renderer (the part of QEMU's virtio-gpu that r
 - Other memory is shared between guest processes as opaque file descriptors (`VK_KHR_external_memory_fd`).
 - The guest's dma-buf and DRM format modifier extensions are implemented with these two.
 
-Nothing here is tested on macOS. The host only uses POSIX calls, and libkrun's macOS virtiofs has the DAX mapping, but MoltenVK probably lacks `VK_KHR_external_memory_fd` (unverified), so sharing of memory that is not host-visible would need another way there.
+On macOS, the guest's side works: `wulkand` runs and the pool is shared memory in both directions. `wulkan-host` is not tested there. It only uses POSIX calls, but MoltenVK probably lacks `VK_KHR_external_memory_fd` (unverified), so sharing of memory that is not host-visible would need another way there.
 
 The image builds `wulkan.ko` and the daemon `wulkand` for the flake's kernel, patched with `wulkan-linux-7.4.patch`. On boot, the `wulkand` service loads the module and waits for a host on vsock port 6432. Once one connects, `/dev/dri/renderD128` and a virtual display (`card0`) appear. With libkrun's kernel the service is skipped.
 
