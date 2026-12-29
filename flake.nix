@@ -132,6 +132,36 @@
         postInstall = "";
       });
 
+      # KosmicKrisp, Mesa's Vulkan driver on Metal, for wulkan-host. From Mesa's
+      # main branch, because 26.3 has no geometry shaders, and with them zink
+      # offers OpenGL 3.3 instead of 2.1.
+      kosmickrisp =
+        (darwin.mesa.override {
+          galliumDrivers = [ ];
+          vulkanLayers = [ ];
+          eglPlatforms = [ "macos" ];
+        }).overrideAttrs
+          (old: {
+            version = "27.0.0-devel-2026-12-22";
+            src = darwin.fetchFromGitLab {
+              domain = "gitlab.freedesktop.org";
+              owner = "mesa";
+              repo = "mesa";
+              rev = "dda9bd997e49480f1cf7bbce4354b5796943f68e";
+              hash = "sha256-XyWNJG1Fi78BdCRualb4K1jL+G6W3AuRqV+0sTAbUmQ=";
+            };
+            patches = [
+              ./mesa-kosmickrisp-transform-feedback.patch
+              # Includes nixpkgs' patch for the clang-libdir option.
+              ./mesa-kosmickrisp-shared-images.patch
+            ];
+            mesonFlags = old.mesonFlags ++ [
+              "-Dopengl=false"
+              "-Dglx=disabled"
+            ];
+            postFixup = "";
+          });
+
       shell = pkgs.mkShell {
         nativeBuildInputs = [
           pkgs.pkg-config
@@ -149,7 +179,10 @@
         inherit kernel;
         wulkan-host = wulkan-host pkgs;
       };
-      packages.aarch64-darwin.wulkan-host = wulkan-host darwin;
+      packages.aarch64-darwin = {
+        inherit kosmickrisp;
+        wulkan-host = wulkan-host darwin;
+      };
 
       devShells.aarch64-darwin.default = darwin.mkShell {
         nativeBuildInputs = [
@@ -161,8 +194,9 @@
         buildInputs = [ darwin-libkrun ];
         # libkrun loads libkrunfw by name at run time.
         NIX_LDFLAGS = "-rpath ${darwin-libkrunfw}/lib";
-        # KosmicKrisp, Mesa's Vulkan driver on Metal, for wulkan-host.
-        VK_DRIVER_FILES = "${darwin.mesa}/share/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json";
+        VK_DRIVER_FILES = "${kosmickrisp}/share/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json";
+        # zink needs VK_EXT_custom_border_color.
+        MESA_KK_EXPERIMENTAL = "custom_border";
       };
 
       devShells.${system} = {
