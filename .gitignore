@@ -1,0 +1,4 @@
+/vm
+/rootfs.img
+/rootfs.img.tmp
+*.sock
