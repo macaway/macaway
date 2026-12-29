@@ -114,7 +114,7 @@ resource_unref(struct resource *res)
       return;
    wk_block_unref(res->blob.block);
    if (res->blob.type == VIRGL_RESOURCE_FD_OPAQUE)
-      close(res->blob.u.fd);
+      vkr_shared_close(res->blob.shared);
    free(res);
 }
 

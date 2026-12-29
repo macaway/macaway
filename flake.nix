@@ -78,7 +78,7 @@
           });
 
       # Runs the guest's Vulkan commands on the host, see host/main.c.
-      wulkan-host = pkgs.stdenv.mkDerivation {
+      wulkan-host = pkgs: pkgs.stdenv.mkDerivation {
         name = "wulkan-host";
         src = ./host;
         nativeBuildInputs = [ (pkgs.python3.withPackages (p: [ p.mako ])) ];
@@ -146,18 +146,23 @@
       nixosConfigurations.workvm = nixos;
       packages.${system} = {
         nixos-disk = nixos.config.system.build.disk;
-        inherit kernel wulkan-host;
+        inherit kernel;
+        wulkan-host = wulkan-host pkgs;
       };
+      packages.aarch64-darwin.wulkan-host = wulkan-host darwin;
 
       devShells.aarch64-darwin.default = darwin.mkShell {
         nativeBuildInputs = [
           darwin.pkg-config
           darwin.gvproxy
           darwin.socat
+          (wulkan-host darwin)
         ];
         buildInputs = [ darwin-libkrun ];
         # libkrun loads libkrunfw by name at run time.
         NIX_LDFLAGS = "-rpath ${darwin-libkrunfw}/lib";
+        # KosmicKrisp, Mesa's Vulkan driver on Metal, for wulkan-host.
+        VK_DRIVER_FILES = "${darwin.mesa}/share/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json";
       };
 
       devShells.${system} = {
@@ -167,7 +172,7 @@
           # The module build warns if pahole is missing.
           nativeBuildInputs = old.nativeBuildInputs ++ [
             pkgs.pahole
-            wulkan-host
+            (wulkan-host pkgs)
           ];
           VM_KERNEL = "${kernel}/Image";
           VM_SHARE = "module";

@@ -9,6 +9,10 @@ INC  := -I. -I$(WULKAN) -include config.h -I$(B)/gen -I$(VENUS_PROTOCOL)/include
 CFLAGS := -O2 -g -std=gnu11 -fno-strict-aliasing $(INC) -MMD -MP \
           -Wall -Wno-unused-function -Werror=implicit-function-declaration -Werror=incompatible-pointer-types
 LIBS := -lvulkan -lpthread -lm -ldl
+ifeq ($(shell uname),Darwin)
+# retains and releases Metal heaps
+LIBS += -lobjc
+endif
 
 # without the parts for Linux and Android that VKR_POOL replaces
 VSRC := $(filter-out %/vkr_allocator.c %/vkr_android.c %/vkr_device_memory.c,$(wildcard $(V)/venus/*.c)) \

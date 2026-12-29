@@ -1,5 +1,5 @@
 diff --git a/src/venus/vkr_buffer.c b/src/venus/vkr_buffer.c
-index 48d94066..c1f072eb 100644
+index 48d9406..c1f072e 100644
 --- a/src/venus/vkr_buffer.c
 +++ b/src/venus/vkr_buffer.c
 @@ -8,7 +8,7 @@
@@ -12,7 +12,7 @@ index 48d94066..c1f072eb 100644
  static bool
  vkr_buffer_fix_create_info(const VkBufferCreateInfo *info)
 diff --git a/src/venus/vkr_buffer.h b/src/venus/vkr_buffer.h
-index 08ef649b..064d7b3e 100644
+index 08ef649..064d7b3 100644
 --- a/src/venus/vkr_buffer.h
 +++ b/src/venus/vkr_buffer.h
 @@ -11,7 +11,7 @@
@@ -25,7 +25,7 @@ index 08ef649b..064d7b3e 100644
  };
  VKR_DEFINE_OBJECT_CAST(buffer, VK_OBJECT_TYPE_BUFFER, VkBuffer)
 diff --git a/src/venus/vkr_command_buffer.c b/src/venus/vkr_command_buffer.c
-index 7196f622..75864ff2 100644
+index 7196f62..75864ff 100644
 --- a/src/venus/vkr_command_buffer.c
 +++ b/src/venus/vkr_command_buffer.c
 @@ -430,9 +430,9 @@ vkr_dispatch_vkCmdResetEvent(UNUSED struct vn_dispatch_context *dispatch,
@@ -42,7 +42,7 @@ index 7196f622..75864ff2 100644
  #define VKR_FIX_QUEUE_FAMILIES(count, barriers)                                          \
     for (uint32_t _i = 0; _i < (count); _i++) {                                           \
 diff --git a/src/venus/vkr_context.c b/src/venus/vkr_context.c
-index b87d85aa..ba7a268d 100644
+index b87d85a..2610420 100644
 --- a/src/venus/vkr_context.c
 +++ b/src/venus/vkr_context.c
 @@ -5,11 +5,8 @@
@@ -67,8 +67,8 @@ index b87d85aa..ba7a268d 100644
     wk_block_unref(res->block);
 -   if (res->handle)
 -      CloseHandle(res->handle);
-+   if (res->fd_valid)
-+      close(res->u.fd);
++   if (res->fd_type == VIRGL_RESOURCE_FD_OPAQUE)
++      vkr_shared_close(res->shared);
  #else
     if (res->ahb)
        vkr_ahb_release(res->ahb);
@@ -81,23 +81,18 @@ index b87d85aa..ba7a268d 100644
  bool
  vkr_context_import_blob(struct vkr_context *ctx,
                          uint32_t res_id,
-@@ -255,12 +252,12 @@ vkr_context_import_blob(struct vkr_context *ctx,
+@@ -255,9 +252,7 @@ vkr_context_import_blob(struct vkr_context *ctx,
        res->u.data = blob->block->ptr;
     } else {
        res->vulkan_info = blob->vulkan_info;
 -      const HANDLE self = GetCurrentProcess();
 -      if (!DuplicateHandle(self, blob->handle, self, &res->handle, 0, FALSE,
 -                           DUPLICATE_SAME_ACCESS)) {
-+      res->u.fd = fcntl(blob->u.fd, F_DUPFD_CLOEXEC, 0);
-+      if (res->u.fd < 0) {
++      if (!vkr_shared_dup(blob->shared, &res->shared)) {
           free(res);
           return false;
        }
-+      res->fd_valid = true;
-    }
- 
-    if (!vkr_context_add_resource(ctx, res)) {
-@@ -297,17 +294,18 @@ vkr_context_create_resource(struct vkr_context *ctx,
+@@ -297,17 +292,18 @@ vkr_context_create_resource(struct vkr_context *ctx,
     } else {
        struct vkr_device_memory *mem = vkr_context_get_object(ctx, blob_id);
        if (!mem || mem->base.type != VK_OBJECT_TYPE_DEVICE_MEMORY ||
@@ -111,28 +106,29 @@ index b87d85aa..ba7a268d 100644
 -      if (blob.handle)
 -         CloseHandle(blob.handle);
 +      if (blob.type == VIRGL_RESOURCE_FD_OPAQUE)
-+         close(blob.u.fd);
++         vkr_shared_close(blob.shared);
        return false;
     }
  
-+   /* the caller owns the reference to the block, or the fd */
++   /* the caller owns the reference to the block, or the shared handle */
     *out_blob = blob;
     return true;
  }
 diff --git a/src/venus/vkr_context.h b/src/venus/vkr_context.h
-index 05deef41..8b46e8b6 100644
+index 05deef4..30617f3 100644
 --- a/src/venus/vkr_context.h
 +++ b/src/venus/vkr_context.h
-@@ -14,7 +14,7 @@
+@@ -14,7 +14,8 @@
  #include "virgl_resource.h"
  
  #include "vkr_cs.h"
 -#ifdef _WIN32
 +#ifdef VKR_POOL
++#include "vkr_pool_shim.h"
  #include "wk_pool.h" /* supplied by the embedder */
  #endif
  
-@@ -42,12 +42,11 @@ struct vkr_resource {
+@@ -42,12 +43,12 @@ struct vkr_resource {
     /* Non-NULL AHB: fd_type is INVALID, fd_valid is false and data is NULL */
     struct AHardwareBuffer *ahb;
  
@@ -143,23 +139,24 @@ index 05deef41..8b46e8b6 100644
  
 -   /* the Win32 HANDLE of the memory and what it takes to import it, when fd_type is opaque */
 -   void *handle;
-+   /* what it takes to import u.fd, when fd_type is opaque */
++   /* memory of the driver and what it takes to import it, when fd_type is opaque */
++   vkr_shared_handle shared;
     struct virgl_resource_vulkan_info vulkan_info;
  #endif
  
-@@ -160,8 +159,8 @@ vkr_context_create_resource(struct vkr_context *ctx,
+@@ -160,8 +161,8 @@ vkr_context_create_resource(struct vkr_context *ctx,
                              uint32_t blob_flags,
                              struct virgl_context_blob *out_blob);
  
 -#ifdef _WIN32
 -/* Takes its own reference to the block or handle of the blob. */
 +#ifdef VKR_POOL
-+/* Takes its own reference to the block or fd of the blob. */
++/* Takes its own reference to the block or shared handle of the blob. */
  bool
  vkr_context_import_blob(struct vkr_context *ctx,
                          uint32_t res_id,
 diff --git a/src/venus/vkr_descriptor_set.c b/src/venus/vkr_descriptor_set.c
-index 6d48d14a..5ec209f4 100644
+index 6d48d14..5ec209f 100644
 --- a/src/venus/vkr_descriptor_set.c
 +++ b/src/venus/vkr_descriptor_set.c
 @@ -6,7 +6,6 @@
@@ -191,7 +188,7 @@ index 6d48d14a..5ec209f4 100644
  }
  
 diff --git a/src/venus/vkr_device.c b/src/venus/vkr_device.c
-index b4e23902..6a7d061a 100644
+index b4e2390..6a7d061 100644
 --- a/src/venus/vkr_device.c
 +++ b/src/venus/vkr_device.c
 @@ -12,8 +12,8 @@
@@ -244,7 +241,7 @@ index b4e23902..6a7d061a 100644
                                          args->pCreateInfo->pQueueCreateInfos);
     free(exts);
 diff --git a/src/venus/vkr_device.h b/src/venus/vkr_device.h
-index 1f08a6ff..cac0a218 100644
+index 1f08a6f..cac0a21 100644
 --- a/src/venus/vkr_device.h
 +++ b/src/venus/vkr_device.h
 @@ -10,10 +10,6 @@
@@ -271,7 +268,7 @@ index 1f08a6ff..cac0a218 100644
  
     mtx_t free_sync_mutex;
 diff --git a/src/venus/vkr_device_memory.h b/src/venus/vkr_device_memory.h
-index 30d400bc..e9fa594f 100644
+index 30d400b..e9fa594 100644
 --- a/src/venus/vkr_device_memory.h
 +++ b/src/venus/vkr_device_memory.h
 @@ -27,11 +27,9 @@ struct vkr_device_memory {
@@ -298,13 +295,13 @@ index 30d400bc..e9fa594f 100644
  
  #endif /* VKR_DEVICE_MEMORY_H */
 diff --git a/src/venus/vkr_device_memory_win32.c b/src/venus/vkr_device_memory_pool.c
-similarity index 73%
+similarity index 71%
 rename from src/venus/vkr_device_memory_win32.c
 rename to src/venus/vkr_device_memory_pool.c
-index 0df14c5f..6c545a61 100644
+index 0df14c5..a741f0f 100644
 --- a/src/venus/vkr_device_memory_win32.c
 +++ b/src/venus/vkr_device_memory_pool.c
-@@ -3,19 +3,16 @@
+@@ -3,19 +3,20 @@
   * SPDX-License-Identifier: MIT
   */
  
@@ -315,7 +312,11 @@ index 0df14c5f..6c545a61 100644
  
 -#include <windows.h>
 -#include <vulkan/vulkan_win32.h>
-+#include <fcntl.h>
++#ifdef __APPLE__
++#include <vulkan/vulkan_metal.h>
++#else
++#include <unistd.h>
++#endif
  
  #include "vn_protocol_renderer_transport.h"
  
@@ -326,17 +327,17 @@ index 0df14c5f..6c545a61 100644
  
  /*
   * Where memory lives:
-@@ -23,8 +20,7 @@
+@@ -23,8 +24,7 @@
   * - HOST_VISIBLE memory is a block of the pool that is imported with
   *   VK_EXT_external_memory_host. The guest maps the same pool.
   * - Other memory is allocated by the driver. If the guest wants to export it, it is
 - *   shared between VkDevices as OPAQUE_WIN32 and the guest only holds the resource id.
 - * - The memory of a scanout image is a D3D12 texture, which the viewer can open.
-+ *   shared between VkDevices as an opaque fd and the guest only holds the resource id.
++ *   shared between VkDevices (see vkr_shared_handle) and the guest only holds the resource id.
   */
  
  static void
-@@ -35,21 +31,6 @@ vkr_strip_struct(void *chain, VkStructureType type)
+@@ -35,21 +35,6 @@ vkr_strip_struct(void *chain, VkStructureType type)
        vkr_pnext_set_next(prev, vkr_pnext_get_next(vkr_pnext_get_next(prev)));
  }
  
@@ -358,7 +359,7 @@ index 0df14c5f..6c545a61 100644
  static void
  vkr_dispatch_vkAllocateMemory(struct vn_dispatch_context *dispatch,
                                struct vn_command_vkAllocateMemory *args)
-@@ -88,18 +69,10 @@ vkr_dispatch_vkAllocateMemory(struct vn_dispatch_context *dispatch,
+@@ -88,18 +73,14 @@ vkr_dispatch_vkAllocateMemory(struct vn_dispatch_context *dispatch,
        vkr_strip_struct(alloc_info, VK_STRUCTURE_TYPE_IMPORT_MEMORY_RESOURCE_INFO_MESA);
     }
  
@@ -372,14 +373,18 @@ index 0df14c5f..6c545a61 100644
     struct wk_block *block = NULL;
 -   void *texture = NULL;
 -   HANDLE texture_handle = NULL;
-+   int fd = -1;
     VkImportMemoryHostPointerInfoEXT ptr_info;
 -   VkImportMemoryWin32HandleInfoKHR handle_info;
-+   VkImportMemoryFdInfoKHR fd_info;
++#ifdef __APPLE__
++   VkImportMemoryMetalHandleInfoEXT shared_info;
++#else
++   int fd = -1;
++   VkImportMemoryFdInfoKHR shared_info;
++#endif
     if (res ? !!res->block : host_visible) {
        block = res ? wk_block_ref(res->block) : wk_pool_alloc(alloc_info->allocationSize);
        if (!block) {
-@@ -109,7 +82,9 @@ vkr_dispatch_vkAllocateMemory(struct vn_dispatch_context *dispatch,
+@@ -109,7 +90,9 @@ vkr_dispatch_vkAllocateMemory(struct vn_dispatch_context *dispatch,
           return;
        }
  
@@ -390,28 +395,33 @@ index 0df14c5f..6c545a61 100644
        if (!host_visible || alloc_info->allocationSize > block->size) {
           vkr_log("cannot import resource: type %u, size %" PRIu64 " of %" PRIu64,
                   alloc_info->memoryTypeIndex, (uint64_t)alloc_info->allocationSize,
-@@ -134,51 +109,33 @@ vkr_dispatch_vkAllocateMemory(struct vn_dispatch_context *dispatch,
+@@ -134,51 +117,47 @@ vkr_dispatch_vkAllocateMemory(struct vn_dispatch_context *dispatch,
        /* the spec requires the values of the exported memory */
        alloc_info->allocationSize = res->vulkan_info.allocation_size;
        alloc_info->memoryTypeIndex = res->vulkan_info.memory_type_index;
 -      handle_info = (VkImportMemoryWin32HandleInfoKHR){
 -         .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_WIN32_HANDLE_INFO_KHR,
--         .pNext = alloc_info->pNext,
++#ifdef __APPLE__
++      shared_info = (VkImportMemoryMetalHandleInfoEXT){
++         .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_METAL_HANDLE_INFO_EXT,
+          .pNext = alloc_info->pNext,
 -         .handleType = res->vulkan_info.d3d12
 -                          ? VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE_BIT
 -                          : VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT,
 -         /* the driver does not take ownership */
 -         .handle = res->handle,
--      };
++         .handleType = VKR_SHARED_HANDLE_TYPE,
++         .handle = res->shared,
+       };
 -      alloc_info->pNext = &handle_info;
 -   } else if (might_export && scanout) {
 -      texture = wk_texture_create(physical_dev->id_properties.deviceLUID, scanout->format,
 -                                  scanout->width, scanout->height, &texture_handle);
 -      if (!texture) {
 -         args->ret = VK_ERROR_OUT_OF_DEVICE_MEMORY;
++#else
 +      /* a successful import takes ownership of the fd */
-+      fd = fcntl(res->u.fd, F_DUPFD_CLOEXEC, 0);
-+      if (fd < 0) {
++      if (!vkr_shared_dup(res->shared, &fd)) {
 +         args->ret = VK_ERROR_OUT_OF_HOST_MEMORY;
           return;
        }
@@ -420,21 +430,26 @@ index 0df14c5f..6c545a61 100644
 -         vkr_d3d12_memory_type(dev, texture_handle, alloc_info->memoryTypeIndex);
 -      handle_info = (VkImportMemoryWin32HandleInfoKHR){
 -         .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_WIN32_HANDLE_INFO_KHR,
-+      fd_info = (VkImportMemoryFdInfoKHR){
++      shared_info = (VkImportMemoryFdInfoKHR){
 +         .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,
           .pNext = alloc_info->pNext,
 -         .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE_BIT,
 -         .handle = texture_handle,
-+         .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT,
++         .handleType = VKR_SHARED_HANDLE_TYPE,
 +         .fd = fd,
        };
 -      alloc_info->pNext = &handle_info;
-+      alloc_info->pNext = &fd_info;
++#endif
++      alloc_info->pNext = &shared_info;
     } else if (might_export) {
 -      export_info->handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT;
-+      export_info->handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
++      export_info->handleTypes = VKR_SHARED_HANDLE_TYPE;
     }
  
++   /* from here on it is the driver's memory type, the import above has it already */
++   if (physical_dev->mem_type_spoof && alloc_info->memoryTypeIndex > 0 && (block || !res))
++      alloc_info->memoryTypeIndex--;
++
     const uint64_t allocation_size = alloc_info->allocationSize;
     const uint32_t memory_type_index = alloc_info->memoryTypeIndex;
     struct vkr_device_memory *mem = vkr_device_memory_create_and_add(ctx, args);
@@ -450,12 +465,14 @@ index 0df14c5f..6c545a61 100644
 +              block ? "pool" : res ? "import" : "driver");
        wk_block_unref(block);
 -      wk_texture_unref(texture);
++#ifndef __APPLE__
 +      if (fd >= 0)
 +         close(fd);
++#endif
        return;
     }
  
-@@ -186,7 +143,6 @@ vkr_dispatch_vkAllocateMemory(struct vn_dispatch_context *dispatch,
+@@ -186,7 +165,6 @@ vkr_dispatch_vkAllocateMemory(struct vn_dispatch_context *dispatch,
     mem->might_export_to_share = might_export;
     mem->property_flags = property_flags;
     mem->block = block;
@@ -463,16 +480,32 @@ index 0df14c5f..6c545a61 100644
     mem->allocation_size = allocation_size;
     mem->memory_type_index = memory_type_index;
  }
-@@ -261,7 +217,7 @@ vkr_dispatch_vkGetMemoryResourcePropertiesMESA(
+@@ -259,13 +237,20 @@ vkr_dispatch_vkGetMemoryResourcePropertiesMESA(
+       if (args->ret != VK_SUCCESS)
+          return;
        args->pMemoryResourceProperties->memoryTypeBits =
-          props.memoryTypeBits & vkr_physical_device_host_visible_types(dev->physical_device);
+-         props.memoryTypeBits & vkr_physical_device_host_visible_types(dev->physical_device);
++         props.memoryTypeBits;
++      vkr_physical_device_mem_type_spoof(dev->physical_device,
++                                         &args->pMemoryResourceProperties->memoryTypeBits);
++      args->pMemoryResourceProperties->memoryTypeBits &=
++         vkr_physical_device_host_visible_types(dev->physical_device);
     } else {
 -      /* vkGetMemoryWin32HandlePropertiesKHR rejects opaque handles. They must be
+-       * imported with the memory type they were allocated with.
 +      /* vkGetMemoryFdPropertiesKHR rejects opaque fds. They must be
-        * imported with the memory type they were allocated with.
++       * imported with the memory type they were allocated with. With the spoof, only the
++       * first of the guest's types is not in the pool.
         */
        args->pMemoryResourceProperties->memoryTypeBits =
-@@ -300,14 +256,12 @@ void
+-         1u << res->vulkan_info.memory_type_index;
++         dev->physical_device->mem_type_spoof
++            ? 1u
++            : 1u << res->vulkan_info.memory_type_index;
+       args->ret = VK_SUCCESS;
+    }
+ 
+@@ -300,14 +285,12 @@ void
  vkr_device_memory_release(struct vkr_device_memory *mem)
  {
     wk_block_unref(mem->block);
@@ -487,7 +520,7 @@ index 0df14c5f..6c545a61 100644
                                struct virgl_context_blob *out_blob)
  {
     TRACE_FUNC();
-@@ -339,31 +293,24 @@ vkr_device_memory_export_blob(struct vkr_device_memory *mem,
+@@ -339,31 +322,20 @@ vkr_device_memory_export_blob(struct vkr_device_memory *mem,
        return false;
     }
  
@@ -499,28 +532,26 @@ index 0df14c5f..6c545a61 100644
 -   }
 -   const VkMemoryGetWin32HandleInfoKHR info = {
 -      .sType = VK_STRUCTURE_TYPE_MEMORY_GET_WIN32_HANDLE_INFO_KHR,
-+   struct vn_device_proc_table *vk = &mem->device->proc_table;
-+   const VkMemoryGetFdInfoKHR info = {
-+      .sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR,
-       .memory = mem->base.handle.device_memory,
+-      .memory = mem->base.handle.device_memory,
 -      .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT,
-+      .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT,
-    };
+-   };
 -   VkResult ret = handle ? VK_SUCCESS
 -                         : mem->device->GetMemoryWin32HandleKHR(
 -                              mem->device->base.handle.device, &info, &handle);
-+   int fd = -1;
-+   const VkResult ret = vk->GetMemoryFdKHR(mem->device->base.handle.device, &info, &fd);
++   vkr_shared_handle shared;
++   const VkResult ret = vkr_shared_export(
++      mem->device->physical_device->proc_table.GetDeviceProcAddr,
++      mem->device->base.handle.device, mem->base.handle.device_memory, &shared);
     if (ret != VK_SUCCESS) {
 -      vkr_log("mem win32 handle export failed (vk ret %d)", ret);
-+      vkr_log("mem fd export failed (vk ret %d)", ret);
++      vkr_log("export of device memory failed (vk ret %d)", ret);
        return false;
     }
  
     *out_blob = (struct virgl_context_blob){
        .type = VIRGL_RESOURCE_FD_OPAQUE,
 -      .handle = handle,
-+      .u.fd = fd,
++      .shared = shared,
        .map_info = VIRGL_RENDERER_MAP_CACHE_NONE,
        .vulkan_info = {
 -         .d3d12 = mem->texture != NULL,
@@ -528,7 +559,7 @@ index 0df14c5f..6c545a61 100644
           .memory_type_index = mem->memory_type_index,
        },
 diff --git a/src/venus/vkr_image.c b/src/venus/vkr_image.c
-index d13118a1..1f19e017 100644
+index d13118a..c7a1f1f 100644
 --- a/src/venus/vkr_image.c
 +++ b/src/venus/vkr_image.c
 @@ -9,7 +9,7 @@
@@ -566,7 +597,7 @@ index d13118a1..1f19e017 100644
           info->tiling = VK_IMAGE_TILING_OPTIMAL;
        else
           return false;
-@@ -64,12 +57,9 @@ vkr_image_fix_create_info(const struct vkr_physical_device *physical_dev,
+@@ -64,18 +57,17 @@ vkr_image_fix_create_info(const struct vkr_physical_device *physical_dev,
        info->pNext, VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO);
     if (ext && ext->handleTypes) {
        const bool linear = info->tiling == VK_IMAGE_TILING_LINEAR;
@@ -578,11 +609,20 @@ index d13118a1..1f19e017 100644
 -                                   : VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT;
 +      out->sharing = linear ? VKR_IMAGE_SHARED_LINEAR : VKR_IMAGE_SHARED_OPTIMAL;
 +      ext->handleTypes = linear ? VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT
-+                                : VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
++                                : VKR_SHARED_HANDLE_TYPE;
++   } else if (info->tiling == VK_IMAGE_TILING_OPTIMAL) {
++      out->sharing = VKR_IMAGE_PRIVATE_OPTIMAL;
     }
  
     return true;
-@@ -102,16 +92,13 @@ vkr_dispatch_vkCreateImage(struct vn_dispatch_context *dispatch,
+ }
+ 
+-/* Shared linear images must use the pool, shared optimal images must not. */
++/* Shared linear images must use the pool, optimal images must not. */
+ static void
+ vkr_image_fix_memory_types(struct vkr_device *dev,
+                            enum vkr_image_sharing sharing,
+@@ -102,16 +94,13 @@ vkr_dispatch_vkCreateImage(struct vn_dispatch_context *dispatch,
        return;
     }
  
@@ -601,7 +641,7 @@ index d13118a1..1f19e017 100644
  
     /* Importers pass the layout of the exporter. The driver chooses the layout of linear
      * images on its own, so the only thing to do here is to check that it is the same.
-@@ -262,15 +249,14 @@ vkr_dispatch_vkBindImageMemory2(UNUSED struct vn_dispatch_context *dispatch,
+@@ -262,15 +251,14 @@ vkr_dispatch_vkBindImageMemory2(UNUSED struct vn_dispatch_context *dispatch,
     args->ret = vk->BindImageMemory2(args->device, args->bindInfoCount, args->pBindInfos);
  }
  
@@ -619,7 +659,7 @@ index d13118a1..1f19e017 100644
  }
  
  static VkSubresourceLayout
-@@ -302,7 +288,7 @@ vkr_dispatch_vkGetImageSubresourceLayout(
+@@ -302,7 +290,7 @@ vkr_dispatch_vkGetImageSubresourceLayout(
     struct vkr_device *dev = vkr_device_from_handle(args->device);
     struct vn_device_proc_table *vk = &dev->proc_table;
  
@@ -628,7 +668,7 @@ index d13118a1..1f19e017 100644
     struct vkr_image *img = vkr_image_from_handle(args->image);
     VkImageSubresource sub = *args->pSubresource;
     if (vkr_modifier_has_private_layout(dev, img->modifier)) {
-@@ -327,7 +313,7 @@ vkr_dispatch_vkGetImageSubresourceLayout2(
+@@ -327,7 +315,7 @@ vkr_dispatch_vkGetImageSubresourceLayout2(
     struct vkr_device *dev = vkr_device_from_handle(args->device);
     struct vn_device_proc_table *vk = &dev->proc_table;
  
@@ -637,7 +677,7 @@ index d13118a1..1f19e017 100644
     struct vkr_image *img = vkr_image_from_handle(args->image);
     VkImageSubresource2 sub = *args->pSubresource;
     if (vkr_modifier_has_private_layout(dev, img->modifier)) {
-@@ -352,7 +338,7 @@ vkr_dispatch_vkGetDeviceImageSubresourceLayout(
+@@ -352,7 +340,7 @@ vkr_dispatch_vkGetDeviceImageSubresourceLayout(
     struct vkr_device *dev = vkr_device_from_handle(args->device);
     struct vn_device_proc_table *vk = &dev->proc_table;
  
@@ -646,7 +686,7 @@ index d13118a1..1f19e017 100644
     VkDeviceImageSubresourceInfo *info = (VkDeviceImageSubresourceInfo *)args->pInfo;
     VkImageSubresource2 sub = *info->pSubresource;
     struct vkr_image_shim shim;
-@@ -382,7 +368,7 @@ vkr_dispatch_vkGetImageDrmFormatModifierPropertiesEXT(
+@@ -382,7 +370,7 @@ vkr_dispatch_vkGetImageDrmFormatModifierPropertiesEXT(
     UNUSED struct vn_dispatch_context *dispatch,
     struct vn_command_vkGetImageDrmFormatModifierPropertiesEXT *args)
  {
@@ -655,7 +695,7 @@ index d13118a1..1f19e017 100644
     args->pProperties->drmFormatModifier = vkr_image_from_handle(args->image)->modifier;
     args->ret = VK_SUCCESS;
  #else
-@@ -448,7 +434,7 @@ vkr_dispatch_vkGetDeviceImageMemoryRequirements(
+@@ -448,7 +436,7 @@ vkr_dispatch_vkGetDeviceImageMemoryRequirements(
     struct vn_device_proc_table *vk = &dev->proc_table;
  
     struct vkr_image_shim shim = { 0 };
@@ -664,7 +704,7 @@ index d13118a1..1f19e017 100644
     vkr_image_fix_create_info(dev->physical_device, args->pInfo->pCreateInfo, &shim);
  #endif
     vn_replace_vkGetDeviceImageMemoryRequirements_args_handle(args);
-@@ -469,7 +455,7 @@ vkr_dispatch_vkGetDeviceImageSparseMemoryRequirements(
+@@ -469,7 +457,7 @@ vkr_dispatch_vkGetDeviceImageSparseMemoryRequirements(
     struct vkr_device *dev = vkr_device_from_handle(args->device);
     struct vn_device_proc_table *vk = &dev->proc_table;
  
@@ -674,10 +714,10 @@ index d13118a1..1f19e017 100644
     vkr_image_fix_create_info(dev->physical_device, args->pInfo->pCreateInfo, &shim);
  #endif
 diff --git a/src/venus/vkr_image.h b/src/venus/vkr_image.h
-index e466c85d..dd36c54b 100644
+index e466c85..5e98653 100644
 --- a/src/venus/vkr_image.h
 +++ b/src/venus/vkr_image.h
-@@ -10,15 +10,13 @@
+@@ -10,15 +10,15 @@
  
  struct vkr_physical_device;
  
@@ -685,17 +725,19 @@ index e466c85d..dd36c54b 100644
 +/* How an image is shared with other contexts, with VKR_POOL. */
  enum vkr_image_sharing {
     VKR_IMAGE_PRIVATE = 0,
++   /* optimal tiling, not shared, but not every driver can place it in the pool */
++   VKR_IMAGE_PRIVATE_OPTIMAL,
     /* linear tiling, lives in the pool, so the guest can mmap it */
     VKR_IMAGE_SHARED_LINEAR,
 -   /* optimal tiling, shared as OPAQUE_WIN32 */
-+   /* optimal tiling, shared as an opaque fd */
++   /* optimal tiling, shared as a vkr_shared_handle */
     VKR_IMAGE_SHARED_OPTIMAL,
 -   /* a D3D12 texture */
 -   VKR_IMAGE_SHARED_SCANOUT,
  };
  
  /* What vkr_image_fix_create_info took out of a VkImageCreateInfo. */
-@@ -32,11 +30,9 @@ struct vkr_image_shim {
+@@ -32,11 +32,9 @@ struct vkr_image_shim {
  struct vkr_image {
     struct vkr_object base;
  
@@ -708,7 +750,7 @@ index e466c85d..dd36c54b 100644
     uint32_t height;
  };
  VKR_DEFINE_OBJECT_CAST(image, VK_OBJECT_TYPE_IMAGE, VkImage)
-@@ -58,8 +54,8 @@ VKR_DEFINE_OBJECT_CAST(sampler_ycbcr_conversion,
+@@ -58,8 +56,8 @@ VKR_DEFINE_OBJECT_CAST(sampler_ycbcr_conversion,
                         VK_OBJECT_TYPE_SAMPLER_YCBCR_CONVERSION,
                         VkSamplerYcbcrConversion)
  
@@ -720,7 +762,7 @@ index e466c85d..dd36c54b 100644
  vkr_image_fix_create_info(const struct vkr_physical_device *physical_dev,
                            const VkImageCreateInfo *create_info,
 diff --git a/src/venus/vkr_library.c b/src/venus/vkr_library.c
-index c5657a08..dc1f42c4 100644
+index c5657a0..dc1f42c 100644
 --- a/src/venus/vkr_library.c
 +++ b/src/venus/vkr_library.c
 @@ -5,11 +5,7 @@
@@ -785,7 +827,7 @@ index c5657a08..dc1f42c4 100644
        lib->handle = NULL;
     }
 diff --git a/src/venus/vkr_physical_device.c b/src/venus/vkr_physical_device.c
-index 567faa31..ddf3b4c5 100644
+index 567faa3..b4cf7bf 100644
 --- a/src/venus/vkr_physical_device.c
 +++ b/src/venus/vkr_physical_device.c
 @@ -6,11 +6,8 @@
@@ -837,16 +879,35 @@ index 567faa31..ddf3b4c5 100644
                (uint64_t)physical_dev->host_ptr_props.minImportedHostPointerAlignment);
  
     /* FNV-1a over the UUIDs that decide whether opaque handles are compatible */
-@@ -292,7 +290,7 @@ vkr_physical_device_init_extra_properties(struct vkr_physical_device *physical_d
+@@ -292,7 +290,26 @@ vkr_physical_device_init_extra_properties(struct vkr_physical_device *physical_d
  #endif
  }
  
 -#ifdef _WIN32
++static void
++vkr_physical_device_init_mem_type_spoof(struct vkr_physical_device *physical_dev)
++{
++   if (!VKR_DEBUG(NO_MEM_TYPE_SPOOF)) {
++      VkPhysicalDeviceMemoryProperties *p = &physical_dev->memory_properties;
++      const VkMemoryPropertyFlags flags =
++         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
++      if ((p->memoryTypes[0].propertyFlags & flags) == flags) {
++         p->memoryTypeCount = MIN2(p->memoryTypeCount, VK_MAX_MEMORY_TYPES - 1);
++         memmove(&p->memoryTypes[1], &p->memoryTypes[0],
++                 sizeof(p->memoryTypes[0]) * p->memoryTypeCount);
++         p->memoryTypeCount++;
++         p->memoryTypes[0].propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
++         p->memoryTypes[1].propertyFlags &= ~VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
++         physical_dev->mem_type_spoof = true;
++      }
++   }
++}
++
 +#ifdef VKR_POOL
  /* Returns the memory types that the driver can import the pool as. */
  static uint32_t
  vkr_physical_device_query_pool_types(struct vkr_physical_device *physical_dev)
-@@ -336,7 +334,7 @@ vkr_physical_device_query_pool_types(struct vkr_physical_device *physical_dev)
+@@ -336,7 +353,7 @@ vkr_physical_device_query_pool_types(struct vkr_physical_device *physical_dev)
     return result == VK_SUCCESS ? props.memoryTypeBits : 0;
  }
  
@@ -855,7 +916,7 @@ index 567faa31..ddf3b4c5 100644
   * its own memory cannot import the pool as such, so the guest must not see those types as
   * HOST_VISIBLE.
   */
-@@ -348,14 +346,14 @@ vkr_physical_device_init_memory_properties(struct vkr_physical_device *physical_
+@@ -348,14 +365,14 @@ vkr_physical_device_init_memory_properties(struct vkr_physical_device *physical_
     vk->GetPhysicalDeviceMemoryProperties(physical_dev->base.handle.physical_device, props);
  
     /* asked once per GPU: every program in the guest gets here, and it takes a device */
@@ -872,7 +933,7 @@ index 567faa31..ddf3b4c5 100644
     for (uint32_t i = 0; i < ARRAY_SIZE(cache) && !types; i++) {
        if (!cache[i].types) {
           memcpy(cache[i].uuid, uuid, VK_UUID_SIZE);
-@@ -365,7 +363,7 @@ vkr_physical_device_init_memory_properties(struct vkr_physical_device *physical_
+@@ -365,7 +382,7 @@ vkr_physical_device_init_memory_properties(struct vkr_physical_device *physical_
        if (!memcmp(cache[i].uuid, uuid, VK_UUID_SIZE))
           types = cache[i].types;
     }
@@ -881,7 +942,39 @@ index 567faa31..ddf3b4c5 100644
  
     for (uint32_t i = 0; types && i < props->memoryTypeCount; i++) {
        if (!(types & 1u << i))
-@@ -552,8 +550,8 @@ vkr_physical_device_init_extensions(struct vkr_physical_device *physical_dev)
+@@ -373,6 +390,9 @@ vkr_physical_device_init_memory_properties(struct vkr_physical_device *physical_
+             ~(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+               VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+    }
++
++   /* so that memory for images, for example, does not have to be in the pool */
++   vkr_physical_device_init_mem_type_spoof(physical_dev);
+ }
+ #else
+ static void
+@@ -383,20 +403,7 @@ vkr_physical_device_init_memory_properties(struct vkr_physical_device *physical_
+    VkPhysicalDevice handle = physical_dev->base.handle.physical_device;
+    vk->GetPhysicalDeviceMemoryProperties(handle, &physical_dev->memory_properties);
+ 
+-   if (!VKR_DEBUG(NO_MEM_TYPE_SPOOF)) {
+-      VkPhysicalDeviceMemoryProperties *p = &physical_dev->memory_properties;
+-      const VkMemoryPropertyFlags flags =
+-         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+-      if ((p->memoryTypes[0].propertyFlags & flags) == flags) {
+-         p->memoryTypeCount = MIN2(p->memoryTypeCount, VK_MAX_MEMORY_TYPES - 1);
+-         memmove(&p->memoryTypes[1], &p->memoryTypes[0],
+-                 sizeof(p->memoryTypes[0]) * p->memoryTypeCount);
+-         p->memoryTypeCount++;
+-         p->memoryTypes[0].propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+-         p->memoryTypes[1].propertyFlags &= ~VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+-         physical_dev->mem_type_spoof = true;
+-      }
+-   }
++   vkr_physical_device_init_mem_type_spoof(physical_dev);
+ 
+    /* VKR_HEAP_MEMORY_PERCENT controls the Vulkan memory heap capacity exposed to the
+     * driver side. To be noted, it doesn't enforce the maximium device memory alloc,
+@@ -552,8 +559,8 @@ vkr_physical_device_init_extensions(struct vkr_physical_device *physical_dev)
        return;
     }
  
@@ -892,7 +985,7 @@ index 567faa31..ddf3b4c5 100644
        free(exts);
        return;
     }
-@@ -918,23 +916,6 @@ vkr_dispatch_vkGetPhysicalDeviceMemoryProperties(
+@@ -918,23 +925,6 @@ vkr_dispatch_vkGetPhysicalDeviceMemoryProperties(
     *args->pMemoryProperties = physical_dev->memory_properties;
  }
  
@@ -916,7 +1009,7 @@ index 567faa31..ddf3b4c5 100644
  static void
  vkr_dispatch_vkGetPhysicalDeviceFormatProperties(
     UNUSED struct vn_dispatch_context *dispatch,
-@@ -947,11 +928,6 @@ vkr_dispatch_vkGetPhysicalDeviceFormatProperties(
+@@ -947,11 +937,6 @@ vkr_dispatch_vkGetPhysicalDeviceFormatProperties(
     vn_replace_vkGetPhysicalDeviceFormatProperties_args_handle(args);
     vk->GetPhysicalDeviceFormatProperties(args->physicalDevice, args->format,
                                           args->pFormatProperties);
@@ -928,7 +1021,7 @@ index 567faa31..ddf3b4c5 100644
  }
  
  static void
-@@ -995,18 +971,6 @@ vkr_dispatch_vkGetPhysicalDeviceFeatures2(
+@@ -995,18 +980,6 @@ vkr_dispatch_vkGetPhysicalDeviceFeatures2(
  
     vn_replace_vkGetPhysicalDeviceFeatures2_args_handle(args);
     vk->GetPhysicalDeviceFeatures2(args->physicalDevice, args->pFeatures);
@@ -947,18 +1040,18 @@ index 567faa31..ddf3b4c5 100644
  }
  
  static void
-@@ -1058,8 +1022,8 @@ vkr_dispatch_vkGetPhysicalDeviceMemoryProperties2(
+@@ -1058,8 +1031,8 @@ vkr_dispatch_vkGetPhysicalDeviceMemoryProperties2(
     args->pMemoryProperties->memoryProperties = physical_dev->memory_properties;
  }
  
 -#ifdef _WIN32
 -/* The driver was asked about the Win32 or host pointer handle type. Either way the guest
 +#ifdef VKR_POOL
-+/* The driver was asked about the opaque fd or host pointer handle type. Either way the guest
++/* The driver was asked about the shared handle or host pointer handle type. Either way the guest
   * can import and export the memory as dma-buf.
   */
  static void
-@@ -1078,9 +1042,7 @@ vkr_is_modifier_list(const VkBaseOutStructure *s)
+@@ -1078,9 +1051,7 @@ vkr_is_modifier_list(const VkBaseOutStructure *s)
            s->sType == VK_STRUCTURE_TYPE_DRM_FORMAT_MODIFIER_PROPERTIES_LIST_2_EXT;
  }
  
@@ -969,7 +1062,7 @@ index 567faa31..ddf3b4c5 100644
  static void
  vkr_fill_modifier_list(const struct vkr_physical_device *physical_dev,
                         VkFormat format,
-@@ -1088,14 +1050,7 @@ vkr_fill_modifier_list(const struct vkr_physical_device *physical_dev,
+@@ -1088,14 +1059,7 @@ vkr_fill_modifier_list(const struct vkr_physical_device *physical_dev,
                         VkFormatFeatureFlags2 linear,
                         VkBaseOutStructure *s)
  {
@@ -985,7 +1078,7 @@ index 567faa31..ddf3b4c5 100644
     uint32_t count = 0;
     /* only color formats with one plane */
     if (format <= VK_FORMAT_E5B9G9R9_UFLOAT_PACK32) {
-@@ -1103,10 +1058,6 @@ vkr_fill_modifier_list(const struct vkr_physical_device *physical_dev,
+@@ -1103,10 +1067,6 @@ vkr_fill_modifier_list(const struct vkr_physical_device *physical_dev,
           props[count++] = (VkDrmFormatModifierProperties2EXT){
              physical_dev->private_modifier, 1, optimal
           };
@@ -996,7 +1089,7 @@ index 567faa31..ddf3b4c5 100644
        if (linear)
           props[count++] =
              (VkDrmFormatModifierProperties2EXT){ DRM_FORMAT_MOD_LINEAR, 1, linear };
-@@ -1144,7 +1095,7 @@ vkr_dispatch_vkGetPhysicalDeviceFormatProperties2(
+@@ -1144,7 +1104,7 @@ vkr_dispatch_vkGetPhysicalDeviceFormatProperties2(
        vkr_physical_device_from_handle(args->physicalDevice);
     struct vn_physical_device_proc_table *vk = &physical_dev->proc_table;
  
@@ -1005,7 +1098,7 @@ index 567faa31..ddf3b4c5 100644
     /* hide the modifier lists from the driver, but keep the order of the chain because
      * the reply encoder depends on it
      */
-@@ -1168,17 +1119,10 @@ vkr_dispatch_vkGetPhysicalDeviceFormatProperties2(
+@@ -1168,17 +1128,10 @@ vkr_dispatch_vkGetPhysicalDeviceFormatProperties2(
     vk->GetPhysicalDeviceFormatProperties2(args->physicalDevice, args->format,
                                            args->pFormatProperties);
  
@@ -1024,7 +1117,7 @@ index 567faa31..ddf3b4c5 100644
     while (removed_count--) {
        VkBaseOutStructure *list = removed[removed_count].list;
        list->pNext = removed[removed_count].prev->pNext;
-@@ -1200,23 +1144,18 @@ vkr_dispatch_vkGetPhysicalDeviceImageFormatProperties2(
+@@ -1200,23 +1153,18 @@ vkr_dispatch_vkGetPhysicalDeviceImageFormatProperties2(
        vkr_physical_device_from_handle(args->physicalDevice);
     struct vn_physical_device_proc_table *vk = &physical_dev->proc_table;
  
@@ -1051,13 +1144,13 @@ index 567faa31..ddf3b4c5 100644
           args->ret = VK_ERROR_FORMAT_NOT_SUPPORTED;
           return;
        }
-@@ -1230,27 +1169,19 @@ vkr_dispatch_vkGetPhysicalDeviceImageFormatProperties2(
+@@ -1230,27 +1178,19 @@ vkr_dispatch_vkGetPhysicalDeviceImageFormatProperties2(
     if (ext && ext->handleType)
        ext->handleType = info->tiling == VK_IMAGE_TILING_LINEAR
                             ? VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT
 -                        : scanout ? VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE_BIT
 -                                  : VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT;
-+                           : VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
++                           : VKR_SHARED_HANDLE_TYPE;
  #endif
  
     vn_replace_vkGetPhysicalDeviceImageFormatProperties2_args_handle(args);
@@ -1081,7 +1174,7 @@ index 567faa31..ddf3b4c5 100644
  #endif
  }
  
-@@ -1277,7 +1208,7 @@ vkr_dispatch_vkGetPhysicalDeviceExternalBufferProperties(
+@@ -1277,7 +1217,7 @@ vkr_dispatch_vkGetPhysicalDeviceExternalBufferProperties(
        vkr_physical_device_from_handle(args->physicalDevice);
     struct vn_physical_device_proc_table *vk = &physical_dev->proc_table;
  
@@ -1090,7 +1183,7 @@ index 567faa31..ddf3b4c5 100644
     ((VkPhysicalDeviceExternalBufferInfo *)args->pExternalBufferInfo)->handleType =
        VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT;
  #endif
-@@ -1286,7 +1217,7 @@ vkr_dispatch_vkGetPhysicalDeviceExternalBufferProperties(
+@@ -1286,7 +1226,7 @@ vkr_dispatch_vkGetPhysicalDeviceExternalBufferProperties(
     vk->GetPhysicalDeviceExternalBufferProperties(
        args->physicalDevice, args->pExternalBufferInfo, args->pExternalBufferProperties);
  
@@ -1100,7 +1193,7 @@ index 567faa31..ddf3b4c5 100644
        &args->pExternalBufferProperties->externalMemoryProperties);
  #endif
 diff --git a/src/venus/vkr_physical_device.h b/src/venus/vkr_physical_device.h
-index 4e0f5389..fbcad108 100644
+index 4e0f538..fbcad10 100644
 --- a/src/venus/vkr_physical_device.h
 +++ b/src/venus/vkr_physical_device.h
 @@ -10,11 +10,11 @@
@@ -1144,10 +1237,10 @@ index 4e0f5389..fbcad108 100644
  {
 diff --git a/src/venus/vkr_pool_shim.c b/src/venus/vkr_pool_shim.c
 new file mode 100644
-index 00000000..2d6c9e73
+index 0000000..31496bb
 --- /dev/null
 +++ b/src/venus/vkr_pool_shim.c
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,186 @@
 +/*
 + * Copyright 2026 Google LLC
 + * SPDX-License-Identifier: MIT
@@ -1155,13 +1248,90 @@ index 00000000..2d6c9e73
 +
 +#include "vkr_pool_shim.h"
 +
++#include <fcntl.h>
++#include <unistd.h>
++#ifdef __APPLE__
++#include <vulkan/vulkan_metal.h>
++#endif
++
 +#include "vkr_physical_device.h"
++
++#ifdef __APPLE__
++#define VKR_SHARED_EXTENSION "VK_EXT_external_memory_metal"
++
++/* from the Objective-C runtime */
++void *objc_retain(void *obj);
++void objc_release(void *obj);
++
++VkResult
++vkr_shared_export(PFN_vkGetDeviceProcAddr get_proc_addr,
++                  VkDevice dev,
++                  VkDeviceMemory mem,
++                  vkr_shared_handle *out)
++{
++   const VkMemoryGetMetalHandleInfoEXT info = {
++      .sType = VK_STRUCTURE_TYPE_MEMORY_GET_METAL_HANDLE_INFO_EXT,
++      .memory = mem,
++      .handleType = VKR_SHARED_HANDLE_TYPE,
++   };
++   PFN_vkGetMemoryMetalHandleEXT get_handle =
++      (PFN_vkGetMemoryMetalHandleEXT)get_proc_addr(dev, "vkGetMemoryMetalHandleEXT");
++   const VkResult ret = get_handle(dev, &info, out);
++   if (ret == VK_SUCCESS)
++      objc_retain(*out);
++   return ret;
++}
++
++bool
++vkr_shared_dup(vkr_shared_handle handle, vkr_shared_handle *out)
++{
++   *out = objc_retain(handle);
++   return true;
++}
++
++void
++vkr_shared_close(vkr_shared_handle handle)
++{
++   objc_release(handle);
++}
++#else
++#define VKR_SHARED_EXTENSION "VK_KHR_external_memory_fd"
++
++VkResult
++vkr_shared_export(PFN_vkGetDeviceProcAddr get_proc_addr,
++                  VkDevice dev,
++                  VkDeviceMemory mem,
++                  vkr_shared_handle *out)
++{
++   const VkMemoryGetFdInfoKHR info = {
++      .sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR,
++      .memory = mem,
++      .handleType = VKR_SHARED_HANDLE_TYPE,
++   };
++   PFN_vkGetMemoryFdKHR get_fd =
++      (PFN_vkGetMemoryFdKHR)get_proc_addr(dev, "vkGetMemoryFdKHR");
++   return get_fd(dev, &info, out);
++}
++
++bool
++vkr_shared_dup(vkr_shared_handle handle, vkr_shared_handle *out)
++{
++   *out = fcntl(handle, F_DUPFD_CLOEXEC, 0);
++   return *out >= 0;
++}
++
++void
++vkr_shared_close(vkr_shared_handle handle)
++{
++   close(handle);
++}
++#endif
 +
 +static const struct {
 +   const char *guest;
 +   const char *host; /* used to implement it */
 +} vkr_pool_extensions[] = {
-+   { "VK_KHR_external_memory_fd", "VK_KHR_external_memory_fd" },
++   { "VK_KHR_external_memory_fd", VKR_SHARED_EXTENSION },
 +   { "VK_EXT_external_memory_dma_buf", "VK_EXT_external_memory_host" },
 +   { "VK_EXT_image_drm_format_modifier", "VK_EXT_external_memory_host" },
 +   { "VK_EXT_queue_family_foreign", "VK_EXT_external_memory_host" },
@@ -1181,10 +1351,10 @@ index 00000000..2d6c9e73
 +vkr_pool_add_extensions(VkExtensionProperties **exts, uint32_t *count)
 +{
 +   const uint32_t host_count = *count;
-+   if (!vkr_pool_find_extension(*exts, host_count, "VK_KHR_external_memory_fd") ||
++   if (!vkr_pool_find_extension(*exts, host_count, VKR_SHARED_EXTENSION) ||
 +       !vkr_pool_find_extension(*exts, host_count, "VK_EXT_external_memory_host")) {
-+      vkr_log("the driver lacks VK_KHR_external_memory_fd or "
-+              "VK_EXT_external_memory_host, both are needed");
++      vkr_log("the driver lacks " VKR_SHARED_EXTENSION
++              " or VK_EXT_external_memory_host, both are needed");
 +      return false;
 +   }
 +
@@ -1259,10 +1429,10 @@ index 00000000..2d6c9e73
 +}
 diff --git a/src/venus/vkr_pool_shim.h b/src/venus/vkr_pool_shim.h
 new file mode 100644
-index 00000000..4e02a04a
+index 0000000..b050cca
 --- /dev/null
 +++ b/src/venus/vkr_pool_shim.h
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,42 @@
 +/*
 + * Copyright 2026 Google LLC
 + * SPDX-License-Identifier: MIT
@@ -1282,9 +1452,31 @@ index 00000000..4e02a04a
 +vkr_pool_fix_device_create_info(const struct vkr_physical_device *physical_dev,
 +                                VkDeviceCreateInfo *info);
 +
++/* Memory of the driver that contexts share: an opaque fd, or a retained MTLHeap on macOS. */
++#ifdef __APPLE__
++#define VKR_SHARED_HANDLE_TYPE VK_EXTERNAL_MEMORY_HANDLE_TYPE_MTLHEAP_BIT_EXT
++typedef void *vkr_shared_handle;
++#else
++#define VKR_SHARED_HANDLE_TYPE VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT
++typedef int vkr_shared_handle;
++#endif
++
++VkResult
++vkr_shared_export(PFN_vkGetDeviceProcAddr get_proc_addr,
++                  VkDevice dev,
++                  VkDeviceMemory mem,
++                  vkr_shared_handle *out);
++
++/* Returns false on failure. */
++bool
++vkr_shared_dup(vkr_shared_handle handle, vkr_shared_handle *out);
++
++void
++vkr_shared_close(vkr_shared_handle handle);
++
 +#endif /* VKR_POOL_SHIM_H */
 diff --git a/src/venus/vkr_queue.c b/src/venus/vkr_queue.c
-index af7b23c7..bafe3a04 100644
+index af7b23c..bafe3a0 100644
 --- a/src/venus/vkr_queue.c
 +++ b/src/venus/vkr_queue.c
 @@ -5,193 +5,21 @@
@@ -1711,7 +1903,7 @@ index af7b23c7..bafe3a04 100644
     dispatch->dispatch_vkWaitSemaphoreResourceMESA = NULL;
     dispatch->dispatch_vkImportSemaphoreResourceMESA = NULL;
 diff --git a/src/venus/vkr_queue.h b/src/venus/vkr_queue.h
-index ea276bce..251f6b42 100644
+index ea276bc..251f6b4 100644
 --- a/src/venus/vkr_queue.h
 +++ b/src/venus/vkr_queue.h
 @@ -8,19 +8,8 @@
@@ -1772,7 +1964,7 @@ index ea276bce..251f6b42 100644
  vkr_queue_destroy(struct vkr_context *ctx, struct vkr_queue *queue);
  
 diff --git a/src/venus/vkr_renderer.c b/src/venus/vkr_renderer.c
-index 14f8e53c..7e8dd5e9 100644
+index 14f8e53..7e8dd5e 100644
 --- a/src/venus/vkr_renderer.c
 +++ b/src/venus/vkr_renderer.c
 @@ -6,7 +6,7 @@
@@ -1794,7 +1986,7 @@ index 14f8e53c..7e8dd5e9 100644
  vkr_renderer_lookup_context(uint32_t ctx_id)
  {
 diff --git a/src/venus/vkr_ring.c b/src/venus/vkr_ring.c
-index 120d6e50..a3fce795 100644
+index 120d6e5..a3fce79 100644
 --- a/src/venus/vkr_ring.c
 +++ b/src/venus/vkr_ring.c
 @@ -8,8 +8,6 @@
@@ -1947,7 +2139,7 @@ index 120d6e50..a3fce795 100644
     mtx_unlock(&ring->mutex);
  
 diff --git a/src/venus/vkr_ring.h b/src/venus/vkr_ring.h
-index 4f501676..89d8159e 100644
+index 4f50167..89d8159 100644
 --- a/src/venus/vkr_ring.h
 +++ b/src/venus/vkr_ring.h
 @@ -101,10 +101,6 @@ struct vkr_ring {
@@ -1963,7 +2155,7 @@ index 4f501676..89d8159e 100644
  
 diff --git a/src/venus/vkr_win32_shim.c b/src/venus/vkr_win32_shim.c
 deleted file mode 100644
-index be31013a..00000000
+index be31013..0000000
 --- a/src/venus/vkr_win32_shim.c
 +++ /dev/null
 @@ -1,158 +0,0 @@
@@ -2127,7 +2319,7 @@ index be31013a..00000000
 -#endif /* _WIN32 */
 diff --git a/src/venus/vkr_win32_shim.h b/src/venus/vkr_win32_shim.h
 deleted file mode 100644
-index 07be305a..00000000
+index 07be305..0000000
 --- a/src/venus/vkr_win32_shim.h
 +++ /dev/null
 @@ -1,42 +0,0 @@
@@ -2174,10 +2366,10 @@ index 07be305a..00000000
 -
 -#endif /* VKR_WIN32_SHIM_H */
 diff --git a/src/virgl_context.h b/src/virgl_context.h
-index 0575b802..2e34b5b5 100644
+index 0575b80..662e3f3 100644
 --- a/src/virgl_context.h
 +++ b/src/virgl_context.h
-@@ -55,11 +55,10 @@ struct virgl_context_blob {
+@@ -55,11 +55,19 @@ struct virgl_context_blob {
  
     struct virgl_resource_vulkan_info vulkan_info;
  
@@ -2188,11 +2380,20 @@ index 0575b802..2e34b5b5 100644
      */
     struct wk_block *block;
 -   void *handle;
++
++   /* With VKR_POOL, memory of the driver instead of u, when type is
++    * VIRGL_RESOURCE_FD_OPAQUE.
++    */
++#ifdef __APPLE__
++   void *shared;
++#else
++   int shared;
++#endif
  };
  
  struct virgl_context;
 diff --git a/src/virgl_resource.h b/src/virgl_resource.h
-index e4a3874a..7274c4bf 100644
+index e4a3874..7274c4b 100644
 --- a/src/virgl_resource.h
 +++ b/src/virgl_resource.h
 @@ -62,8 +62,6 @@ enum virgl_resource_fd_type {
