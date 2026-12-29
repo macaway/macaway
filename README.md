@@ -1,6 +1,6 @@
 # workvm
 
-A small NixOS 26.11 VM on [libkrun](https://github.com/libkrun/libkrun) for aarch64 Linux hosts with `/dev/kvm`. It has 4 CPUs, 4 GiB of memory, a preallocated XFS root disk, the console on your terminal, vsock, and networking through passt.
+A small NixOS 26.11 VM on [libkrun](https://github.com/libkrun/libkrun) for aarch64 Linux hosts with `/dev/kvm` and Macs with Apple Silicon. It has 4 CPUs, 4 GiB of memory, a preallocated XFS root disk, the console on your terminal, vsock, and networking through passt (gvproxy on macOS).
 
 ```sh
 nix develop
@@ -9,6 +9,15 @@ make test   # boots a fresh image (test.img) and checks it
 ```
 
 The disk keeps its changes between runs. Delete `nixos.img` to start over, and set the size with `make DISK_SIZE=16G`. To grow an existing disk, run `fallocate -l 16G nixos.img` while the VM is off: the filesystem grows on the next boot.
+
+## macOS
+
+`nix develop` and `make run` also work on a Mac, with libkrun's kernel. Two things do not:
+
+- The image contains Linux programs, so a Mac cannot build it without a Linux builder. Build `nixos.img` on Linux and copy it here before `make run`.
+- `nix develop .#kernel`, `wulkan-host`, and `make test` are Linux-only so far.
+
+`vm` starts gvproxy and stops it when the VM ends. Its log is `$TMPDIR/vm-gvproxy.log`.
 
 ## Change the system
 

@@ -3,12 +3,14 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <libkrun.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #define VCPUS 4
@@ -44,6 +46,57 @@ static void check(int32_t ret, const char *what) {
 }
 #define CHECK(call) check((call), #call)
 
+#ifdef __APPLE__
+// Starts gvproxy (user mode networking, as passt is Linux-only) and writes the
+// path of its socket to `sock`. gvproxy does not notice when this process exits,
+// so a helper process waits for that and stops it.
+static void start_gvproxy(char *sock, size_t size) {
+    const char *tmp = getenv("TMPDIR");
+    if (!tmp) tmp = "/tmp";
+    if (snprintf(sock, size, "%s/vm-net-%d.sock", tmp, getpid()) >= (int)size) {
+        fprintf(stderr, "vm: TMPDIR is too long for a socket path\n");
+        exit(1);
+    }
+    char url[128], log[128];
+    snprintf(url, sizeof(url), "unixgram://%s", sock);
+    snprintf(log, sizeof(log), "%s/vm-gvproxy.log", tmp);
+
+    // Only this process keeps the write end, so the helper reads EOF when it exits.
+    int alive[2];
+    if (pipe(alive) < 0) die("pipe");
+    fcntl(alive[1], F_SETFD, FD_CLOEXEC);
+
+    pid_t proxy = fork();
+    if (proxy < 0) die("fork");
+    if (proxy == 0) {
+        setsid(); // no signals from the terminal
+        if (!freopen("/dev/null", "r", stdin) || !freopen(log, "w", stdout) || dup2(1, 2) < 0)
+            die(log);
+        execlp("gvproxy", "gvproxy", "-listen-vfkit", url, "-ssh-port", "-1", (char *)NULL);
+        die("exec gvproxy");
+    }
+    pid_t helper = fork();
+    if (helper < 0) die("fork");
+    if (helper == 0) {
+        setsid();
+        close(alive[1]);
+        char c;
+        while (read(alive[0], &c, 1) < 0 && errno == EINTR) {}
+        kill(proxy, SIGTERM);
+        unlink(sock);
+        _exit(0);
+    }
+    close(alive[0]);
+
+    for (int i = 0; access(sock, F_OK) < 0; i++) {
+        if (i == 500 || waitpid(proxy, NULL, WNOHANG) == proxy) {
+            fprintf(stderr, "vm: gvproxy did not start, see %s\n", log);
+            exit(1);
+        }
+        usleep(10000);
+    }
+}
+#else
 // Starts passt (user mode networking) and returns our end of its socket.
 // passt exits when the socket closes, which happens when this process exits.
 static int start_passt(void) {
@@ -63,6 +116,7 @@ static int start_passt(void) {
     close(fds[1]);
     return fds[0];
 }
+#endif
 
 int main(int argc, char **argv) {
     if (argc != 2) {
@@ -99,7 +153,13 @@ int main(int argc, char **argv) {
 
     // The guest configures the network itself.
     uint8_t mac[] = {0x5a, 0x94, 0xef, 0xe4, 0x0c, 0xee};
+#ifdef __APPLE__
+    char net_sock[104]; // the size of sockaddr_un.sun_path
+    start_gvproxy(net_sock, sizeof(net_sock));
+    CHECK(krun_add_net_unixgram(ctx, net_sock, -1, mac, COMPAT_NET_FEATURES, NET_FLAG_VFKIT));
+#else
     CHECK(krun_add_net_unixstream(ctx, NULL, start_passt(), mac, COMPAT_NET_FEATURES, 0));
+#endif
 
     // Plain vsock, without TSI (libkrun's socket forwarding): the network is virtio-net.
     CHECK(krun_disable_implicit_vsock(ctx));

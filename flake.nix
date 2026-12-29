@@ -99,6 +99,38 @@
         installPhase = "install -D build/wulkan-host $out/bin/wulkan-host";
       };
 
+      # macOS host: runs the guest image, which needs Linux (or a Linux builder) to build.
+      darwin = nixpkgs.legacyPackages.aarch64-darwin;
+      # The guest kernel that libkrun loads. nixpkgs builds it only on Linux, so
+      # compile the release's generated C file, which contains the kernel.
+      darwin-libkrunfw = darwin.stdenv.mkDerivation {
+        pname = "libkrunfw";
+        version = "5.5.0";
+        src = darwin.fetchurl {
+          url = "https://github.com/libkrun/libkrunfw/releases/download/v5.5.0/libkrunfw-prebuilt-aarch64.tgz";
+          hash = "sha256-W/rm7+5j298EqPrCpp13LZ+QCvL1TEQptKzf1thrmXk=";
+        };
+        buildPhase = ''
+          $CC -fPIC -shared -DABI_VERSION=5 -install_name $out/lib/libkrunfw.5.dylib \
+            -o libkrunfw.5.dylib kernel.c
+        '';
+        installPhase = "install -D libkrunfw.5.dylib $out/lib/libkrunfw.5.dylib";
+      };
+      # nixpkgs only has the EFI variant for macOS, which boots through firmware.
+      # Build the normal one, as on Linux, from the same source.
+      darwin-libkrun = (darwin.libkrun-efi.override { withGpu = false; }).overrideAttrs (old: {
+        makeFlags = [
+          "PREFIX=${placeholder "out"}"
+          "BLK=1"
+          "NET=1"
+        ];
+        # Without EFI, the Makefile moves libkrun.dylib onto itself and fails.
+        postPatch = old.postPatch + ''
+          sed -i '/mv target\/release\/libkrun.dylib/d' Makefile
+        '';
+        postInstall = "";
+      });
+
       shell = pkgs.mkShell {
         nativeBuildInputs = [
           pkgs.pkg-config
@@ -114,6 +146,17 @@
       packages.${system} = {
         nixos-disk = nixos.config.system.build.disk;
         inherit kernel wulkan-host;
+      };
+
+      devShells.aarch64-darwin.default = darwin.mkShell {
+        nativeBuildInputs = [
+          darwin.pkg-config
+          darwin.gvproxy
+          darwin.socat
+        ];
+        buildInputs = [ darwin-libkrun ];
+        # libkrun loads libkrunfw by name at run time.
+        NIX_LDFLAGS = "-rpath ${darwin-libkrunfw}/lib";
       };
 
       devShells.${system} = {
