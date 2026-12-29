@@ -25,7 +25,7 @@
 // The guest listens on this port, and the host connects to the socket.
 #define VSOCK_TO_GUEST_PORT 1025
 #define VSOCK_TO_GUEST_SOCK "vsock-guest.sock"
-// wulkand in the guest listens on this port for its host (dummy-host.py).
+// wulkand in the guest listens on this port for its host (wulkan-host).
 #define VSOCK_WULKAN_PORT 6432
 #define VSOCK_WULKAN_SOCK "vsock-wulkan.sock"
 // Address space for files that the guest maps directly (DAX).

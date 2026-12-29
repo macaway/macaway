@@ -56,21 +56,39 @@ With this kernel, libkrun logs `unexpected dgram pkt: 3` when the guest connects
 
 ## wulkan
 
-[wulkan](https://github.com/weaselway/wulkand) is a kernel module that offers the virtio_gpu interface and sends Mesa's Vulkan commands (Venus) over vsock to a program outside the VM, which renders them. In weaselway that program is `wulkan-host.exe` on Windows. There is none for Linux here: `dummy-host.py` speaks the protocol and renders nothing, to test the path.
+[wulkan](https://github.com/weaselway/wulkand) is a kernel module that offers the virtio_gpu interface and sends Mesa's Vulkan commands (Venus) over vsock to a program outside the VM, which renders them. In weaselway that program is `wulkan-host.exe` on Windows. `host/` is its port to Linux, which runs the commands with the host's Vulkan driver.
 
 ```sh
 nix develop .#kernel
-make run                  # host terminal 1
-./dummy-host.py pool      # host terminal 2, also in `nix develop`
+make run                                              # host terminal 1
+VK_DRIVER_FILES=$LAVAPIPE_ICD wulkan-host pool        # host terminal 2, also in `nix develop .#kernel`
 ```
 
-In the guest, `vulkaninfo` then reaches the dummy, which logs its messages. Mesa aborts after about 5 seconds because nobody executes its commands.
+In the guest:
+
+```sh
+export VK_DRIVER_FILES=/run/opengl-driver/share/vulkan/icd.d/virtio_icd.aarch64.json
+vulkaninfo --summary     # "Virtio-GPU Venus (llvmpipe ...)"
+wulkan-dmabuf-test       # two processes share images
+```
+
+`wulkan-host` needs `VK_EXT_external_memory_host` from the host's driver, to use memory that the guest can map. Mesa's Honeykrisp (the Apple GPU driver on Linux) lacks it, so the commands above use lavapipe, which renders on the CPU. With lavapipe, the tiled lines of `wulkan-dmabuf-test` print `WRONG, but can be mapped`: all its memory is mappable, which the test does not expect. For OpenGL in the guest, set `MESA_LOADER_DRIVER_OVERRIDE=zink`, and with lavapipe also `LIBGL_ALWAYS_SOFTWARE=1`.
+
+### How the host works
+
+The host is virglrenderer's Venus renderer (the part of QEMU's virtio-gpu that runs Vulkan commands), from weaselway's fork, plus `virglrenderer-pool.patch`. The patch replaces the fork's Windows code:
+
+- Host-visible memory is allocated in the pool and imported with `VK_EXT_external_memory_host`. The guest mmaps the same range of the pool.
+- Other memory is shared between guest processes as opaque file descriptors (`VK_KHR_external_memory_fd`).
+- The guest's dma-buf and DRM format modifier extensions are implemented with these two.
+
+Nothing here is tested on macOS. The host only uses POSIX calls, and libkrun's macOS virtiofs has the DAX mapping, but MoltenVK probably lacks `VK_KHR_external_memory_fd` (unverified), so sharing of memory that is not host-visible would need another way there.
 
 The image builds `wulkan.ko` and the daemon `wulkand` for the flake's kernel, patched with `wulkan-linux-7.4.patch`. On boot, the `wulkand` service loads the module and waits for a host on vsock port 6432. Once one connects, `/dev/dri/renderD128` and a virtual display (`card0`) appear. With libkrun's kernel the service is skipped.
 
-`vm` provides the two things wulkand needs: port 6432 as the socket `vsock-wulkan.sock`, and with `VM_POOL` set, a directory shared with the guest as memory that both sides map (the "pool", a virtiofs DAX window). A real host would also need `MESA_LOADER_DRIVER_OVERRIDE=zink` in the guest for OpenGL.
+`vm` provides the two things wulkand needs: port 6432 as the socket `vsock-wulkan.sock`, and with `VM_POOL` set, a directory shared with the guest as memory that both sides map (the "pool", a virtiofs DAX window). The pool is 256 MiB (set in `nixos.nix`), shared by all guest programs.
 
-To update wulkan, run `nix flake update wulkan`.
+To update wulkan or the renderer, run `nix flake update wulkan virglrenderer`. `virglrenderer-pool.patch` may need changes then.
 
 ## vsock
 

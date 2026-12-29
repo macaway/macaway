@@ -3,7 +3,7 @@
 # vsock, sway, systemd, and that rebuilding the system inside the VM changes
 # nothing. Run with `make test` inside `nix develop`, or inside
 # `nix develop .#kernel` to also check our kernel, the example module, and
-# wulkan against dummy-host.py.
+# wulkan with wulkan-host rendering on lavapipe.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -23,7 +23,7 @@ rm -f vsock-guest.sock vsock-wulkan.sock
 if [ -n "${KDIR:-}" ]; then
     export VM_POOL="$tmp/pool"
     mkdir "$VM_POOL"
-    ./dummy-host.py "$VM_POOL" >"$tmp/host" 2>&1 &
+    VK_DRIVER_FILES=$LAVAPIPE_ICD wulkan-host "$VM_POOL" >"$tmp/host" 2>&1 &
 fi
 timeout 300 script -qfec './vm test.img' /dev/null <"$tmp/in" >"$tmp/out" 2>&1 &
 vm=$!
@@ -41,8 +41,11 @@ mkdir -p /mnt && mount -t virtiofs share /mnt && insmod /mnt/hello.ko
 echo kernel=$(uname -r) mod=$(dmesg | grep -c "hello from a module")
 for _ in $(seq 30); do [ -e /dev/dri/renderD128 ] && break; sleep 1; done
 echo render=$(basename $(readlink -f /sys/class/drm/renderD128/device))
-# The dummy host renders nothing, so this never finishes.
-timeout 10 vulkaninfo --summary >/dev/null 2>&1; sleep 1
+export VK_DRIVER_FILES=/run/opengl-driver/share/vulkan/icd.d/virtio_icd.aarch64.json
+timeout 60 vulkaninfo --summary | grep deviceName
+# The tiled lines fail: lavapipe's memory is all mappable, which the test does not expect.
+timeout 60 wulkan-dmabuf-test
+unset VK_DRIVER_FILES
 EOG
 fi
 
@@ -98,7 +101,9 @@ expect 'state=running' "$tmp/out"
 if [ -n "${KDIR:-}" ]; then
     expect 'kernel=7\.4\.[0-9]+ mod=1' "$tmp/out"
     expect 'render=wulkan' "$tmp/out"
-    expect 'context 1 is .*vulkaninfo' "$tmp/host"
-    expect 'guest wrote [1-9][0-9]* non-zero bytes' "$tmp/host"
+    expect 'wulkan-host: connected' "$tmp/host"
+    expect 'deviceName += Virtio-GPU Venus' "$tmp/out"
+    [ "$(grep -Ec 'modifier 0000000000000000 .*: ok, mmap ok' "$tmp/out")" = 4 ] ||
+        { echo "FAIL: sharing linear dma-bufs" >&2; exit 1; }
 fi
 echo PASS

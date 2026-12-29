@@ -25,6 +25,18 @@ let
       install -D guest/wulkand $out/bin/wulkand
     '';
   };
+  # Two processes share images through dma-bufs, to check wulkan and its host.
+  wulkanDmabufTest = pkgs.stdenv.mkDerivation {
+    name = "wulkan-dmabuf-test";
+    src = "${wulkan}/test";
+    nativeBuildInputs = [ pkgs.glslang ];
+    buildInputs = [
+      pkgs.vulkan-headers
+      pkgs.vulkan-loader
+    ];
+    buildFlags = [ "dmabuf" ];
+    installPhase = "install -D dmabuf $out/bin/wulkan-dmabuf-test";
+  };
   # wulkand names the pool after the Windows VM, which only matters on Windows.
   wslinfo = pkgs.writeShellScriptBin "wslinfo" "echo workvm";
 in
@@ -62,6 +74,7 @@ in
     pkgs.kmod
     pkgs.socat
     pkgs.vulkan-tools
+    wulkanDmabufTest
   ];
 
   hardware.graphics.enable = true; # Mesa
