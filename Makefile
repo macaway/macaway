@@ -14,7 +14,7 @@ vm: vm.c
 rootfs.img: | vm
 	rm -f $@.tmp
 	fallocate -l $(DISK_SIZE) $@.tmp
-	fakeroot sh -ec 'd=$$(mktemp -d); trap "rm -rf $$d" EXIT; tar -C $$d -xzf $(ALPINE_ROOTFS); chmod 755 $$d; echo "[ -t 0 ] && [ -t 1 ] && [ -t 2 ] && ! tty -s && exec <>/dev/console >&0 2>&1" > $$d/etc/profile.d/console.sh; mkfs.ext4 -q -E nodiscard -d $$d $@.tmp'
+	fakeroot sh -ec 'd=$$(mktemp -d); trap "rm -rf $$d" EXIT; tar -C $$d -xzf $(ALPINE_ROOTFS); chmod 755 $$d; echo "[ -t 0 ] && [ -t 1 ] && [ -t 2 ] && ! tty >/dev/null && exec <>/dev/console >&0 2>&1" > $$d/etc/profile.d/console.sh; mkfs.ext4 -q -E nodiscard -d $$d $@.tmp'
 	./vm $@.tmp /sbin/apk add --no-cache socat
 	e2fsck -p $@.tmp || [ $$? -eq 1 ]
 	debugfs -R "stat /usr/bin/socat" $@.tmp 2>&1 | grep -q Inode:
