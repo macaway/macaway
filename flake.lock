@@ -18,7 +18,24 @@
     },
     "root": {
       "inputs": {
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs",
+        "wulkan": "wulkan"
+      }
+    },
+    "wulkan": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798544451,
+        "narHash": "sha256-pABsKU+sMy59z18RMti0VeLQa6QjU1P3RWnqis4VXNI=",
+        "owner": "weaselway",
+        "repo": "wulkand",
+        "rev": "08de488c81e918b7d2131a1f1549d98bc70e4e62",
+        "type": "github"
+      },
+      "original": {
+        "owner": "weaselway",
+        "repo": "wulkand",
+        "type": "github"
       }
     }
   },

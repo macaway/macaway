@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Builds a fresh test.img, boots it, and checks CPUs, memory, root disk, network,
-# vsock, systemd, and that rebuilding the system inside the VM changes nothing.
-# Run with `make test` inside `nix develop`, or inside `nix develop .#kernel`
-# to also check our kernel and the example module.
+# vsock, sway, systemd, and that rebuilding the system inside the VM changes
+# nothing. Run with `make test` inside `nix develop`, or inside
+# `nix develop .#kernel` to also check our kernel, the example module, and
+# wulkan against dummy-host.py.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -18,7 +19,12 @@ socat -u UNIX-LISTEN:vsock-host.sock,unlink-early CREATE:"$tmp/from-guest" &
 
 # The guest only takes input on its console, so type into a pseudo-terminal.
 mkfifo "$tmp/in"
-rm -f vsock-guest.sock
+rm -f vsock-guest.sock vsock-wulkan.sock
+if [ -n "${KDIR:-}" ]; then
+    export VM_POOL="$tmp/pool"
+    mkdir "$VM_POOL"
+    ./dummy-host.py "$VM_POOL" >"$tmp/host" 2>&1 &
+fi
 timeout 300 script -qfec './vm test.img' /dev/null <"$tmp/in" >"$tmp/out" 2>&1 &
 vm=$!
 exec 3>"$tmp/in"
@@ -33,6 +39,10 @@ if [ -n "${KDIR:-}" ]; then
     cat >&3 <<'EOG'
 mkdir -p /mnt && mount -t virtiofs share /mnt && insmod /mnt/hello.ko
 echo kernel=$(uname -r) mod=$(dmesg | grep -c "hello from a module")
+for _ in $(seq 30); do [ -e /dev/dri/renderD128 ] && break; sleep 1; done
+echo render=$(basename $(readlink -f /sys/class/drm/renderD128/device))
+# The dummy host renders nothing, so this never finishes.
+timeout 10 vulkaninfo --summary >/dev/null 2>&1; sleep 1
 EOG
 fi
 
@@ -44,8 +54,11 @@ echo owner=$(stat -c %u /etc/nixos /nix/var/nix/profiles | tr -d '\n')
 echo http=$(curl -so /dev/null -w %{http_code} https://cache.nixos.org/nix-cache-info)
 echo from-guest | socat -u - VSOCK-CONNECT:2:1024
 echo from-guest-listener | socat -u - VSOCK-LISTEN:1025
+export XDG_RUNTIME_DIR=/run/user/0
+WLR_BACKENDS=headless WLR_RENDERER=pixman sway -c /dev/null >/tmp/sway.log 2>&1 &
+sleep 3; echo outputs=$(swaymsg -s $XDG_RUNTIME_DIR/sway-ipc.*.sock -t get_outputs -r | grep -c '"HEADLESS'); kill %1
 before=$(readlink -f /run/current-system)
-nixos-rebuild switch --flake /etc/nixos; echo switch=$?
+nixos-rebuild switch --flake /etc/nixos --offline; echo switch=$?
 after=$(readlink -f /run/current-system) generations=$(nixos-rebuild list-generations --json | grep -o '"generation"' | wc -l)
 echo rebuild=$([ $before = $after ] && echo unchanged) generations=$generations
 echo state=$(systemctl is-system-running --wait)
@@ -62,6 +75,7 @@ done
 wait $vm || true # the guest exit code does not reach the host
 exec 3>&-
 cat "$tmp/out"
+[ -z "${KDIR:-}" ] || cat "$tmp/host"
 
 expect() {
     grep -Eq "$1" "$2" || { echo "FAIL: no '$1' in ${2##*/}" >&2; exit 1; }
@@ -71,6 +85,7 @@ expect 'MemTotal: +(39|40|41)[0-9]{5} kB' "$tmp/out"
 expect 'root=xfs size= *8G' "$tmp/out"
 expect 'owner=00' "$tmp/out"
 expect 'http=200' "$tmp/out"
+expect 'outputs=1' "$tmp/out"
 expect '^from-guest' "$tmp/from-guest"
 [ "$reply" = from-guest-listener ] || { echo "FAIL: host to guest vsock: '$reply'" >&2; exit 1; }
 expect 'switch=0' "$tmp/out"
@@ -82,5 +97,8 @@ fi
 expect 'state=running' "$tmp/out"
 if [ -n "${KDIR:-}" ]; then
     expect 'kernel=7\.4\.[0-9]+ mod=1' "$tmp/out"
+    expect 'render=wulkan' "$tmp/out"
+    expect 'context 1 is .*vulkaninfo' "$tmp/host"
+    expect 'guest wrote [1-9][0-9]* non-zero bytes' "$tmp/host"
 fi
 echo PASS

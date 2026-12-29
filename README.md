@@ -24,12 +24,18 @@ The host provides the kernel (see below), so the NixOS `boot.kernel*` options ha
 
 About 40 seconds after boot, libkrun's kernel logs `irq 19: nobody cared` and `Disabling IRQ #19`. libkrun's clock emulation raises a spurious interrupt when the guest sets the clock. Only the clock's alarm interrupt is lost.
 
-## Own kernel and modules
-
-By default the VM boots libkrun's kernel (libkrunfw), which cannot load modules. The flake's `kernel` package is Linux 7.4 with module support and one small patch (`kernel-wait-for-console.patch`), which makes the kernel wait for the console before it starts init. `kernel.config` lists every option it turns on, on top of `allnoconfig` (everything off), and covers only libkrun's virtual devices and what NixOS needs.
+The image contains Mesa and sway. There is no virtual GPU, so sway needs its software renderer:
 
 ```sh
-nix develop .#kernel   # the first time builds the kernel
+XDG_RUNTIME_DIR=/run/user/0 WLR_BACKENDS=headless WLR_RENDERER=pixman sway
+```
+
+## Own kernel and modules
+
+By default the VM boots libkrun's kernel (libkrunfw), which cannot load modules. The flake's `kernel` package is Linux 7.4 with module support and one small patch (`kernel-wait-for-console.patch`), which makes the kernel wait for the console before it starts init. `kernel.config` lists every option it turns on, on top of `allnoconfig` (everything off), and covers only libkrun's virtual devices and what NixOS and wulkan need.
+
+```sh
+nix develop .#kernel   # the first time builds the kernel (the disk image needs it too)
 make -C module         # builds module/hello.ko on the host
 make run               # boots our kernel
 ```
@@ -47,6 +53,24 @@ You can rebuild on the host while the VM runs, then `rmmod` and `insmod` again.
 The shell sets `VM_KERNEL` (the kernel `Image` that `vm` boots), `VM_SHARE` (the directory `vm` shares with the guest), and `KDIR` (the kernel build directory for modules). To change kernel options, edit `kernel.config` and enter the shell again.
 
 With this kernel, libkrun logs `unexpected dgram pkt: 3` when the guest connects to the host over vsock. libkrun sends an extra datagram that only its own patched kernel accepts. The connection works.
+
+## wulkan
+
+[wulkan](https://github.com/weaselway/wulkand) is a kernel module that offers the virtio_gpu interface and sends Mesa's Vulkan commands (Venus) over vsock to a program outside the VM, which renders them. In weaselway that program is `wulkan-host.exe` on Windows. There is none for Linux here: `dummy-host.py` speaks the protocol and renders nothing, to test the path.
+
+```sh
+nix develop .#kernel
+make run                  # host terminal 1
+./dummy-host.py pool      # host terminal 2, also in `nix develop`
+```
+
+In the guest, `vulkaninfo` then reaches the dummy, which logs its messages. Mesa aborts after about 5 seconds because nobody executes its commands.
+
+The image builds `wulkan.ko` and the daemon `wulkand` for the flake's kernel, patched with `wulkan-linux-7.4.patch`. On boot, the `wulkand` service loads the module and waits for a host on vsock port 6432. Once one connects, `/dev/dri/renderD128` and a virtual display (`card0`) appear. With libkrun's kernel the service is skipped.
+
+`vm` provides the two things wulkand needs: port 6432 as the socket `vsock-wulkan.sock`, and with `VM_POOL` set, a directory shared with the guest as memory that both sides map (the "pool", a virtiofs DAX window). A real host would also need `MESA_LOADER_DRIVER_OVERRIDE=zink` in the guest for OpenGL.
+
+To update wulkan, run `nix flake update wulkan`.
 
 ## vsock
 

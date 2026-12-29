@@ -1,0 +1,136 @@
+diff --git a/kmod/wulkan_drv.c b/kmod/wulkan_drv.c
+index afcef89..121b4f0 100644
+--- a/kmod/wulkan_drv.c
++++ b/kmod/wulkan_drv.c
+@@ -33,6 +33,7 @@
+ #include <drm/drm_gem.h>
+ #include <drm/drm_ioctl.h>
+ #include <drm/drm_managed.h>
++#include <drm/drm_print.h>
+ #include <drm/drm_syncobj.h>
+ #include <drm/virtgpu_drm.h>
+ 
+diff --git a/kmod/wulkan_kms.c b/kmod/wulkan_kms.c
+index 327aeaf..4b9c82e 100644
+--- a/kmod/wulkan_kms.c
++++ b/kmod/wulkan_kms.c
+@@ -10,7 +10,6 @@
+ #include <drm/drm_gem_framebuffer_helper.h>
+ #include <drm/drm_modeset_helper_vtables.h>
+ #include <drm/drm_probe_helper.h>
+-#include <drm/drm_simple_kms_helper.h>
+ #include <drm/drm_vblank.h>
+ #include <drm/drm_vblank_helper.h>
+ 
+@@ -69,7 +68,7 @@ static void wk_bump_all_locked(struct wk_display *disp)
+ }
+ 
+ static int wk_plane_atomic_check(struct drm_plane *plane,
+-				 struct drm_atomic_state *state)
++				 struct drm_atomic_commit *state)
+ {
+ 	struct drm_plane_state *new_state =
+ 		drm_atomic_get_new_plane_state(state, plane);
+@@ -119,7 +118,7 @@ static void wk_apply_tag_locked(struct wk_output *out)
+ }
+ 
+ static void wk_primary_atomic_update(struct drm_plane *plane,
+-				     struct drm_atomic_state *state)
++				     struct drm_atomic_commit *state)
+ {
+ 	struct wk_display *disp = to_wk_display(plane->dev);
+ 	struct wk_output *out =
+@@ -194,7 +193,7 @@ static void wk_primary_atomic_update(struct drm_plane *plane,
+ }
+ 
+ static void wk_cursor_atomic_update(struct drm_plane *plane,
+-				    struct drm_atomic_state *state)
++				    struct drm_atomic_commit *state)
+ {
+ 	struct wk_display *disp = to_wk_display(plane->dev);
+ 	struct wk_output *out =
+@@ -243,7 +242,7 @@ static const struct drm_plane_funcs wk_plane_funcs = {
+ 	.update_plane		= drm_atomic_helper_update_plane,
+ 	.disable_plane		= drm_atomic_helper_disable_plane,
+ 	.destroy		= drm_plane_cleanup,
+-	.reset			= drm_atomic_helper_plane_reset,
++	.atomic_create_state	= drm_atomic_helper_plane_create_state,
+ 	.atomic_duplicate_state	= drm_atomic_helper_plane_duplicate_state,
+ 	.atomic_destroy_state	= drm_atomic_helper_plane_destroy_state,
+ };
+@@ -307,7 +306,7 @@ static void wk_flip_timeout(struct timer_list *timer)
+  * there is none.
+  */
+ static void wk_crtc_atomic_begin(struct drm_crtc *crtc,
+-				 struct drm_atomic_state *state)
++				 struct drm_atomic_commit *state)
+ {
+ 	struct wk_output *out = crtc_to_output(crtc);
+ 	struct drm_connector_state *conn_state =
+@@ -340,7 +339,7 @@ static void wk_crtc_atomic_begin(struct drm_crtc *crtc,
+  * WK_FLIP_TIMEOUT_MS, the flip completes anyway.
+  */
+ static void wk_crtc_atomic_flush(struct drm_crtc *crtc,
+-				 struct drm_atomic_state *state)
++				 struct drm_atomic_commit *state)
+ {
+ 	struct wk_display *disp = to_wk_display(crtc->dev);
+ 	struct wk_output *out = crtc_to_output(crtc);
+@@ -470,7 +469,7 @@ static const struct drm_crtc_funcs wk_crtc_funcs = {
+ 	.set_config		= drm_atomic_helper_set_config,
+ 	.page_flip		= drm_atomic_helper_page_flip,
+ 	.destroy		= drm_crtc_cleanup,
+-	.reset			= drm_atomic_helper_crtc_reset,
++	.atomic_create_state	= drm_atomic_helper_crtc_create_state,
+ 	.atomic_duplicate_state	= drm_atomic_helper_crtc_duplicate_state,
+ 	.atomic_destroy_state	= drm_atomic_helper_crtc_destroy_state,
+ };
+@@ -578,7 +577,7 @@ static bool wk_commit_done(struct drm_crtc_commit *commit)
+  * modeset, every plane's fence signalled, and every commit before it on the
+  * same objects done (what drm_atomic_helper_wait_for_dependencies() waits
+  * for). */
+-static bool wk_commit_ready(struct drm_atomic_state *state)
++static bool wk_commit_ready(struct drm_atomic_commit *state)
+ {
+ 	struct drm_crtc *crtc;
+ 	struct drm_crtc_state *old_crtc_state, *new_crtc_state;
+@@ -624,7 +623,7 @@ static bool wk_commit_ready(struct drm_atomic_state *state)
+  * reads.
+  */
+ static int wk_atomic_commit(struct drm_device *dev,
+-			    struct drm_atomic_state *state, bool nonblock)
++			    struct drm_atomic_commit *state, bool nonblock)
+ {
+ 	int ret = drm_atomic_helper_commit(dev, state, nonblock);
+ 
+@@ -641,7 +640,7 @@ static int wk_atomic_commit(struct drm_device *dev,
+ 	drm_atomic_helper_cleanup_planes(dev, state);
+ 	drm_atomic_helper_commit_cleanup_done(state);
+ 	/* The reference the helper took for the work. */
+-	drm_atomic_state_put(state);
++	drm_atomic_commit_put(state);
+ 	return 0;
+ }
+ 
+@@ -670,6 +669,10 @@ static const struct drm_mode_config_funcs wk_mode_config_funcs = {
+ 
+ /* Output @out->index: its planes can only go on its own CRTC, and its encoder
+  * only drives that CRTC, so each output is a separate screen. */
++static const struct drm_encoder_funcs wk_encoder_funcs = {
++	.destroy	= drm_encoder_cleanup,
++};
++
+ static int wk_output_init(struct wk_display *disp, struct wk_output *out)
+ {
+ 	struct drm_device *dev = &disp->base;
+@@ -705,8 +708,8 @@ static int wk_output_init(struct wk_display *disp, struct wk_output *out)
+ 	/* drm_crtc_mask() is what the planes were given above. */
+ 	WARN_ON(drm_crtc_mask(&out->crtc) != crtc_mask);
+ 
+-	ret = drm_simple_encoder_init(dev, &out->encoder,
+-				      DRM_MODE_ENCODER_VIRTUAL);
++	ret = drm_encoder_init(dev, &out->encoder, &wk_encoder_funcs,
++			       DRM_MODE_ENCODER_VIRTUAL, NULL);
+ 	if (ret)
+ 		return ret;
+ 	out->encoder.possible_crtcs = crtc_mask;

@@ -2,9 +2,18 @@
   description = "Small NixOS VM on libkrun";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+  # Sources of wulkan.ko and its daemon wulkand.
+  inputs.wulkan = {
+    url = "github:weaselway/wulkand";
+    flake = false;
+  };
 
   outputs =
-    { self, nixpkgs }:
+    {
+      self,
+      nixpkgs,
+      wulkan,
+    }:
     let
       system = "aarch64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
@@ -14,7 +23,7 @@
         withNet = true;
       };
       nixos = nixpkgs.lib.nixosSystem {
-        specialArgs = { inherit self; };
+        specialArgs = { inherit self kernel wulkan; };
         modules = [ ./nixos.nix ];
       };
 
@@ -61,6 +70,7 @@
         nativeBuildInputs = [
           pkgs.pkg-config
           pkgs.passt
+          pkgs.python3 # dummy-host.py
           pkgs.socat
           pkgs.util-linux
         ];
@@ -82,6 +92,7 @@
           nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.pahole ];
           VM_KERNEL = "${kernel}/Image";
           VM_SHARE = "module";
+          VM_POOL = "pool";
           KDIR = "${kernel.dev}/lib/modules/${kernel.modDirVersion}/build";
         });
       };

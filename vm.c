@@ -1,5 +1,6 @@
 // Boots a NixOS disk image in a libkrun microVM, with the console on this terminal.
 #define _GNU_SOURCE
+#include <errno.h>
 #include <fcntl.h>
 #include <libkrun.h>
 #include <stdio.h>
@@ -7,6 +8,7 @@
 #include <string.h>
 #include <sys/file.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #define VCPUS 4
@@ -23,6 +25,11 @@
 // The guest listens on this port, and the host connects to the socket.
 #define VSOCK_TO_GUEST_PORT 1025
 #define VSOCK_TO_GUEST_SOCK "vsock-guest.sock"
+// wulkand in the guest listens on this port for its host (dummy-host.py).
+#define VSOCK_WULKAN_PORT 6432
+#define VSOCK_WULKAN_SOCK "vsock-wulkan.sock"
+// Address space for files that the guest maps directly (DAX).
+#define POOL_WINDOW_SIZE (512ULL << 20)
 
 static void die(const char *what) {
     perror(what);
@@ -80,6 +87,12 @@ int main(int argc, char **argv) {
     // Optional: share this directory with the guest, read-only, as virtiofs "share".
     const char *share = getenv("VM_SHARE");
     if (share) CHECK(krun_add_virtiofs3(ctx, "share", share, 0, true));
+    // Optional: memory that wulkand shares with its host, as files in this directory.
+    const char *pool = getenv("VM_POOL");
+    if (pool) {
+        if (mkdir(pool, 0700) < 0 && errno != EEXIST) die(pool);
+        CHECK(krun_add_virtiofs3(ctx, "wslg", pool, POOL_WINDOW_SIZE, false));
+    }
 
     CHECK(krun_add_disk(ctx, "root", disk, false));
     CHECK(krun_set_root_disk_remount(ctx, "/dev/vda", "xfs", NULL));
@@ -94,6 +107,8 @@ int main(int argc, char **argv) {
     CHECK(krun_add_vsock_port2(ctx, VSOCK_TO_HOST_PORT, VSOCK_TO_HOST_SOCK, false));
     unlink(VSOCK_TO_GUEST_SOCK); // left over from the last run
     CHECK(krun_add_vsock_port2(ctx, VSOCK_TO_GUEST_PORT, VSOCK_TO_GUEST_SOCK, true));
+    unlink(VSOCK_WULKAN_SOCK);
+    CHECK(krun_add_vsock_port2(ctx, VSOCK_WULKAN_PORT, VSOCK_WULKAN_SOCK, true));
 
     const char *host_term = getenv("TERM");
     char term[128];

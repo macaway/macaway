@@ -10,3 +10,4 @@
 /module/.*.cmd
 /module/modules.order
 /module/Module.symvers
+/pool

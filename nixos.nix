@@ -4,8 +4,30 @@
   pkgs,
   modulesPath,
   self,
+  kernel,
+  wulkan,
   ...
 }:
+let
+  # wulkan.ko for the flake's kernel, and its daemon.
+  wulkanPackage = pkgs.stdenv.mkDerivation {
+    name = "wulkan";
+    src = wulkan;
+    nativeBuildInputs = kernel.moduleBuildDependencies;
+    # Upstream builds against WSL's older kernels. Linux 7.4 renamed parts of DRM.
+    patches = [ ./wulkan-linux-7.4.patch ];
+    buildPhase = ''
+      make -C kmod KDIR=${kernel.dev}/lib/modules/${kernel.modDirVersion}/build
+      make -C guest
+    '';
+    installPhase = ''
+      install -Dm644 kmod/wulkan.ko $out/lib/wulkan.ko
+      install -D guest/wulkand $out/bin/wulkand
+    '';
+  };
+  # wulkand names the pool after the Windows VM, which only matters on Windows.
+  wslinfo = pkgs.writeShellScriptBin "wslinfo" "echo workvm";
+in
 {
   imports = [ "${modulesPath}/profiles/minimal.nix" ];
 
@@ -39,7 +61,30 @@
   environment.systemPackages = [
     pkgs.kmod
     pkgs.socat
+    pkgs.vulkan-tools
   ];
+
+  hardware.graphics.enable = true; # Mesa
+  programs.sway.enable = true;
+
+  # Waits for the host on vsock port 6432 and then brings up the DRM device.
+  # The pool is a file on the virtiofs "wslg", see vm.c.
+  systemd.services.wulkand = {
+    wantedBy = [ "multi-user.target" ];
+    # Only the flake's kernel can load modules.
+    unitConfig.ConditionKernelVersion = ">=7.4";
+    path = [ wslinfo ];
+    serviceConfig = {
+      ExecStartPre = pkgs.writeShellScript "load-wulkan" ''
+        [ -e /sys/module/wulkan ] || ${pkgs.kmod}/bin/insmod ${wulkanPackage}/lib/wulkan.ko
+      '';
+      ExecStart = "${wulkanPackage}/bin/wulkand 256"; # pool size in MiB
+      Restart = "always";
+      RestartSec = 1;
+    };
+  };
+  # nixos-rebuild inside the VM evaluates the flake, which needs this input.
+  system.extraDependencies = [ wulkan.outPath ];
 
   # Register the store paths of the image in the Nix database on first boot.
   boot.postBootCommands = ''
