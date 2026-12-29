@@ -2,10 +2,41 @@
 {
   lib,
   pkgs,
+  wulkan,
   weaselway,
   ...
 }:
 let
+  # Before 3.34.2, FreeRDP garbles sound in both directions.
+  freerdp = pkgs.freerdp.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ "${weaselway}/nix/freerdp-dsp-ffmpeg-pcm-s16.patch" ];
+  });
+  # Tells the viewer on the host which texture is on the display, and passes
+  # its input, clipboard and sound on.
+  weaselwayd = pkgs.stdenv.mkDerivation {
+    name = "weaselwayd";
+    src = ./weaselwayd;
+    nativeBuildInputs = [
+      pkgs.pkg-config
+      pkgs.wayland-scanner
+    ];
+    buildInputs = [
+      pkgs.libdrm
+      freerdp
+      pkgs.glib
+      pkgs.libpng
+      pkgs.wayland
+      pkgs.wayland-protocols
+    ];
+    enableParallelBuilding = true;
+    doCheck = true;
+    checkTarget = "check";
+    nativeCheckInputs = [ pkgs.libdisplay-info ];
+    makeFlags = [
+      "WULKAN_INCLUDE=${wulkan}/proto"
+      "PREFIX=${placeholder "out"}"
+    ];
+  };
   # weaselway's patches for the version of the package in nixpkgs.
   weaselwayPatches =
     name: version: lib.filesystem.listFilesRecursive "${weaselway}/patches/${name}/${version}";
@@ -61,7 +92,10 @@ in
   users.users.user = {
     isNormalUser = true;
     uid = 1000;
-    extraGroups = [ "wheel" ];
+    extraGroups = [
+      "wheel"
+      "input"
+    ];
   };
   security.sudo.wheelNeedsPassword = false;
 
@@ -76,8 +110,37 @@ in
     LIBVA_DRIVER_NAME = "none";
   };
 
-  # The display appears when wulkan-host connects.
+  # The viewer decides when the screen turns off.
+  programs.dconf.profiles.user.databases = [
+    { settings."org/gnome/desktop/session".idle-delay = lib.gvariant.mkUint32 0; }
+  ];
+
+  systemd.user.services.weaselwayd = {
+    description = "Display server for the viewer on the host";
+    wantedBy = [ "default.target" ];
+    unitConfig = {
+      ConditionUser = "user";
+      StartLimitIntervalSec = 0;
+    };
+    serviceConfig = {
+      ExecStart = "${weaselwayd}/bin/weaselwayd";
+      Restart = "on-failure";
+      RestartSec = 2;
+    };
+  };
+  # Lets weaselwayd raise its priority.
+  systemd.services."user@".serviceConfig.LimitNICE = "-11";
+  # The sound devices that weaselwayd connects to the viewer.
+  services.pipewire.configPackages = [
+    (pkgs.writeTextDir "share/pipewire/pipewire.conf.d/10-weaselway-rdp-audio.conf" (
+      builtins.readFile "${weaselway}/pipewire/pipewire.conf.d/10-weaselway-rdp-audio.conf"
+    ))
+  ];
+
+  # The display appears when wulkan-host connects. weaselwayd makes the
+  # viewer's input devices through uinput.
   services.udev.extraRules = ''
+    KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", MODE="0660"
     SUBSYSTEM=="drm", KERNELS=="wulkan.*", MODE="0666"
     SUBSYSTEM=="drm", KERNEL=="card0", KERNELS=="wulkan.*", TAG+="systemd", ENV{SYSTEMD_WANTS}="desktop.service"
   '';

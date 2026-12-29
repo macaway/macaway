@@ -30,6 +30,9 @@
 // wulkand in the guest listens on this port for its host (wulkan-host).
 #define VSOCK_WULKAN_PORT 6432
 #define VSOCK_WULKAN_SOCK "vsock-wulkan.sock"
+// weaselwayd in the guest listens on this port for the viewer (sdl-freerdp).
+#define VSOCK_RDP_PORT 3389
+#define VSOCK_RDP_SOCK "vsock-rdp.sock"
 // Address space for files that the guest maps directly (DAX).
 #define POOL_WINDOW_SIZE (2560ULL << 20)
 
@@ -169,6 +172,8 @@ int main(int argc, char **argv) {
     CHECK(krun_add_vsock_port2(ctx, VSOCK_TO_GUEST_PORT, VSOCK_TO_GUEST_SOCK, true));
     unlink(VSOCK_WULKAN_SOCK);
     CHECK(krun_add_vsock_port2(ctx, VSOCK_WULKAN_PORT, VSOCK_WULKAN_SOCK, true));
+    unlink(VSOCK_RDP_SOCK);
+    CHECK(krun_add_vsock_port2(ctx, VSOCK_RDP_PORT, VSOCK_RDP_SOCK, true));
 
     const char *host_term = getenv("TERM");
     char term[128];

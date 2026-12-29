@@ -1,0 +1,7 @@
+*.o
+/weaselwayd
+/weaselwayd-asan
+/*-protocol.[ch]
+/tests/test-*[a-z]
+!/tests/*.c
+/tests/*.edid
