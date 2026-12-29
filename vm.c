@@ -1,4 +1,4 @@
-// Boots an ext4 disk image in a libkrun microVM, with the console on this terminal.
+// Boots a NixOS disk image in a libkrun microVM, with the console on this terminal.
 #define _GNU_SOURCE
 #include <fcntl.h>
 #include <libkrun.h>
@@ -58,18 +58,11 @@ static int start_passt(void) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 2) {
-        fprintf(stderr, "usage: %s DISK [COMMAND [ARG...]]\n", argv[0]);
+    if (argc != 2) {
+        fprintf(stderr, "usage: %s DISK\n", argv[0]);
         return 2;
     }
     const char *disk = argv[1];
-    char *shell[] = {"/bin/sh", "-l", NULL};
-    // libkrun passes arguments on the kernel command line: they cannot contain
-    // double quotes, and the total length is limited.
-    char **cmd = argc > 2 ? argv + 2 : shell;
-    // /init is a whole system (NixOS): it runs as PID 1 and configures the
-    // network itself. Anything else runs under libkrun's init.
-    int boot = strcmp(cmd[0], "/init") == 0;
 
     // Two VMs writing to one image corrupt it.
     int lock = open(disk, O_RDWR | O_CLOEXEC);
@@ -89,11 +82,11 @@ int main(int argc, char **argv) {
     if (share) CHECK(krun_add_virtiofs3(ctx, "share", share, 0, true));
 
     CHECK(krun_add_disk(ctx, "root", disk, false));
-    CHECK(krun_set_root_disk_remount(ctx, "/dev/vda", "ext4", NULL));
+    CHECK(krun_set_root_disk_remount(ctx, "/dev/vda", "xfs", NULL));
 
+    // The guest configures the network itself.
     uint8_t mac[] = {0x5a, 0x94, 0xef, 0xe4, 0x0c, 0xee};
-    CHECK(krun_add_net_unixstream(ctx, NULL, start_passt(), mac, COMPAT_NET_FEATURES,
-                                  boot ? 0 : NET_FLAG_DHCP_CLIENT));
+    CHECK(krun_add_net_unixstream(ctx, NULL, start_passt(), mac, COMPAT_NET_FEATURES, 0));
 
     // Plain vsock, without TSI (libkrun's socket forwarding): the network is virtio-net.
     CHECK(krun_disable_implicit_vsock(ctx));
@@ -105,16 +98,10 @@ int main(int argc, char **argv) {
     const char *host_term = getenv("TERM");
     char term[128];
     snprintf(term, sizeof(term), "TERM=%s", host_term ? host_term : "vt100");
-    const char *env[] = {
-        "HOME=/root",
-        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-        "HOSTNAME=workvm",
-        term,
-        boot ? "KRUN_INIT_PID1=1" : NULL,
-        NULL,
-    };
-    CHECK(krun_set_workdir(ctx, "/root"));
-    CHECK(krun_set_exec(ctx, cmd[0], (const char *const *)(cmd + 1), env));
+    // NixOS's /init runs as PID 1 instead of as a child of libkrun's init.
+    const char *env[] = {term, "KRUN_INIT_PID1=1", NULL};
+    const char *args[] = {NULL};
+    CHECK(krun_set_exec(ctx, "/init", args, env));
 
     // Only returns on error; otherwise it exits the process when the VM stops.
     CHECK(krun_start_enter(ctx));

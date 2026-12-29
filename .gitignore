@@ -1,9 +1,8 @@
 /vm
-/rootfs.img
-/rootfs.img.tmp
+/*.img
+/*.img.tmp
+/*.img.old
 *.sock
-/nixos.img
-/nixos.img.tmp
 /module/*.ko
 /module/*.o
 /module/*.mod
