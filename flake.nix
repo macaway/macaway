@@ -7,6 +7,11 @@
     url = "github:weaselway/wulkand";
     flake = false;
   };
+  # Fixes for the guest's Mesa and mutter.
+  inputs.weaselway = {
+    url = "github:weaselway/weaselway?ref=weaselway/wulkan";
+    flake = false;
+  };
   # The Venus renderer of wulkan-host, patched with virglrenderer-pool.patch.
   inputs.virglrenderer = {
     url = "github:weaselway/virglrenderer";
@@ -22,6 +27,7 @@
       self,
       nixpkgs,
       wulkan,
+      weaselway,
       virglrenderer,
       venus-protocol,
     }:
@@ -34,7 +40,7 @@
         withNet = true;
       };
       nixos = nixpkgs.lib.nixosSystem {
-        specialArgs = { inherit self kernel wulkan; };
+        specialArgs = { inherit self kernel wulkan weaselway; };
         modules = [ ./nixos.nix ];
       };
 

@@ -45,6 +45,10 @@ export VK_DRIVER_FILES=/run/opengl-driver/share/vulkan/icd.d/virtio_icd.aarch64.
 timeout 60 vulkaninfo --summary | grep deviceName
 timeout 60 wulkan-dmabuf-test
 unset VK_DRIVER_FILES
+# zink only uses lavapipe if told so. The session restarts until it works.
+systemctl edit --runtime --stdin desktop <<< $'[Service]\nEnvironment=LIBGL_ALWAYS_SOFTWARE=1'
+for _ in $(seq 60); do [ -S /run/user/1000/wayland-0 ] && break; sleep 1; done
+echo desktop=$(systemctl is-active desktop) wayland=$(ls /run/user/1000 | grep -x wayland-0)
 EOG
 fi
 
@@ -106,5 +110,6 @@ if [ -n "${KDIR:-}" ]; then
         { echo "FAIL: sharing tiled dma-bufs" >&2; exit 1; }
     [ "$(grep -Ec 'modifier 0000000000000000 .*: ok, mmap ok' "$tmp/out")" = 4 ] ||
         { echo "FAIL: sharing linear dma-bufs" >&2; exit 1; }
+    expect 'desktop=active wayland=wayland-0' "$tmp/out"
 fi
 echo PASS

@@ -21,6 +21,7 @@
         "nixpkgs": "nixpkgs",
         "venus-protocol": "venus-protocol",
         "virglrenderer": "virglrenderer",
+        "weaselway": "weaselway",
         "wulkan": "wulkan"
       }
     },
@@ -54,6 +55,23 @@
       "original": {
         "owner": "weaselway",
         "repo": "virglrenderer",
+        "type": "github"
+      }
+    },
+    "weaselway": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798504597,
+        "narHash": "sha256-QwbublIfdxeVFXDUTzy9/a1z1OG0QGm6zXrFKMXncys=",
+        "owner": "weaselway",
+        "repo": "weaselway",
+        "rev": "7b14f896c77ae23472d329c82e4e9532bad4d215",
+        "type": "github"
+      },
+      "original": {
+        "owner": "weaselway",
+        "ref": "weaselway/wulkan",
+        "repo": "weaselway",
         "type": "github"
       }
     },

@@ -1,0 +1,21 @@
+zink: use the format features of the modifier that the driver chose
+
+zink intersected the features of all modifiers of the format. KosmicKrisp cannot
+render to linear images, so no shared image could be rendered to, whatever its modifier.
+
+diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
+index 0de19b3..d437184 100644
+--- a/src/gallium/drivers/zink/zink_resource.c
++++ b/src/gallium/drivers/zink/zink_resource.c
+@@ -1726,6 +1726,11 @@ create_image(struct zink_screen *screen, struct zink_resource_object *obj,
+          return roc_fail_and_free_object;
+       }
+       obj->modifier = modprops.drmFormatModifier;
++      /* Only the features of the modifier that was chosen count: LINEAR may lack
++       * COLOR_ATTACHMENT, and image views would lose that usage.
++       */
++      if (!(templ->bind & ZINK_BIND_VIDEO))
++         obj->vkfeats = find_modifier_feats(&screen->modifier_props[templ->format], obj->modifier);
+       unsigned num_dmabuf_planes = screen->base.get_dmabuf_modifier_planes(&screen->base, obj->modifier, templ->format);
+       obj->modifier_aspect = VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT;
+       if (num_dmabuf_planes > 1)

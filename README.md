@@ -84,7 +84,9 @@ VM_KERNEL=Image VM_POOL=pool make run                 # host terminal 1
 wulkan-host pool                                      # host terminal 2, also in `nix develop`
 ```
 
-The driver there is KosmicKrisp (Mesa's Vulkan driver on Metal), so the guest renders on the Mac's GPU. On Linux:
+The driver there is KosmicKrisp (Mesa's Vulkan driver on Metal), so the guest renders on the Mac's GPU. The flake builds it from Mesa's main branch with two patches. `mesa-kosmickrisp-transform-feedback.patch` is an open merge request that raises the guest's OpenGL from 2.1 to 3.3. `mesa-kosmickrisp-shared-images.patch` turns off Metal's texture compression for images that two programs share, because each program can choose a different compressed layout.
+
+On Linux:
 
 ```sh
 nix develop .#kernel
@@ -101,6 +103,20 @@ wulkan-dmabuf-test       # two processes share images
 ```
 
 `wulkan-host` needs `VK_EXT_external_memory_host` from the host's driver, to use memory that the guest can map. Mesa's Honeykrisp (the Apple GPU driver on Linux) lacks it, so the commands for Linux use lavapipe, which renders on the CPU. For OpenGL in the guest, set `MESA_LOADER_DRIVER_OVERRIDE=zink`, and with lavapipe also `LIBGL_ALWAYS_SOFTWARE=1`.
+
+### Desktop
+
+Once `wulkan-host` connects, the guest starts a GNOME session of the user `user` on the virtual display (1920x1080 at 60 Hz). Nothing shows that display outside the VM yet. If the session ends, it starts again, and `sudo` needs no password. The session is set up in `desktop.nix`:
+
+- The shell and OpenGL programs use zink (Mesa's OpenGL on Vulkan) on Venus. GTK programs use Venus directly.
+- Programs pass their windows to the shell, and the shell its frames to the display, as dma-bufs (handles to GPU memory). The pictures stay in GPU memory.
+- The guest's Mesa and mutter (GNOME's compositor) have weaselway's fixes. `mesa-zink-modifier-features.patch` makes zink use the features of an image's own memory layout. Without it, zink treats shared images as not renderable, because KosmicKrisp cannot render to linear ones.
+
+To see whether it runs, use `systemctl status desktop` and `journalctl _UID=1000`. With lavapipe on the host, the session needs `LIBGL_ALWAYS_SOFTWARE=1`:
+
+```sh
+systemctl edit --runtime --stdin desktop <<< $'[Service]\nEnvironment=LIBGL_ALWAYS_SOFTWARE=1'
+```
 
 ### How the host works
 

@@ -6,6 +6,7 @@
   self,
   kernel,
   wulkan,
+  weaselway,
   ...
 }:
 let
@@ -41,7 +42,10 @@ let
   wslinfo = pkgs.writeShellScriptBin "wslinfo" "echo workvm";
 in
 {
-  imports = [ "${modulesPath}/profiles/minimal.nix" ];
+  imports = [
+    "${modulesPath}/profiles/minimal.nix"
+    ./desktop.nix
+  ];
 
   nixpkgs.hostPlatform = "aarch64-linux";
   system.stateVersion = "26.11";
@@ -91,13 +95,16 @@ in
       ExecStartPre = pkgs.writeShellScript "load-wulkan" ''
         [ -e /sys/module/wulkan ] || ${pkgs.kmod}/bin/insmod ${wulkanPackage}/lib/wulkan.ko
       '';
-      ExecStart = "${wulkanPackage}/bin/wulkand 256"; # pool size in MiB
+      ExecStart = "${wulkanPackage}/bin/wulkand 2048"; # pool size in MiB
       Restart = "always";
       RestartSec = 1;
     };
   };
-  # nixos-rebuild inside the VM evaluates the flake, which needs this input.
-  system.extraDependencies = [ wulkan.outPath ];
+  # nixos-rebuild inside the VM evaluates the flake, which needs these inputs.
+  system.extraDependencies = [
+    wulkan.outPath
+    weaselway.outPath
+  ];
 
   # Register the store paths of the image in the Nix database on first boot.
   boot.postBootCommands = ''
