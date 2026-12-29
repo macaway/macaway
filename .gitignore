@@ -2,3 +2,5 @@
 /rootfs.img
 /rootfs.img.tmp
 *.sock
+/nixos.img
+/nixos.img.tmp

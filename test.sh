@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Boots rootfs.img and checks CPUs, memory, root disk, network and vsock.
+# Boots rootfs.img and checks CPUs, memory, root disk, network and vsock,
+# then boots nixos.img and checks systemd and the network.
 # Run with `make test` inside `nix develop`.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -44,4 +45,20 @@ expect '^net=ok' "$tmp/out"
 expect '^from-guest' "$tmp/from-guest"
 [ "$reply" = from-guest-listener ] || { echo "FAIL: host to guest vsock: '$reply'" >&2; exit 1; }
 expect '^done=ok' "$tmp/out"
+
+# NixOS only takes input on its console, so type into a pseudo-terminal.
+mkfifo "$tmp/in"
+timeout 90 script -qfec './vm nixos.img /init' /dev/null <"$tmp/in" >"$tmp/nixos" 2>&1 &
+exec 3>"$tmp/in"
+for _ in $(seq 300); do
+    grep -q 'automatic login' "$tmp/nixos" && break
+    sleep 0.2
+done
+sleep 2
+echo 'echo state=$(systemctl is-system-running --wait); echo http=$(curl -so /dev/null -w %{http_code} https://cache.nixos.org/nix-cache-info); poweroff' >&3
+wait $! || true
+exec 3>&-
+cat "$tmp/nixos"
+expect 'state=running' "$tmp/nixos"
+expect 'http=200' "$tmp/nixos"
 echo PASS

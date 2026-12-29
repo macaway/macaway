@@ -1,7 +1,7 @@
 {
-  description = "Small Alpine VM on libkrun";
+  description = "Small Alpine or NixOS VM on libkrun";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
   outputs =
     { nixpkgs, ... }:
@@ -13,8 +13,12 @@
         withBlk = true;
         withNet = true;
       };
+      nixos = nixpkgs.lib.nixosSystem { modules = [ ./nixos.nix ]; };
     in
     {
+      nixosConfigurations.workvm = nixos;
+      packages.${system}.nixos-disk = nixos.config.system.build.disk;
+
       devShells.${system}.default = pkgs.mkShell {
         nativeBuildInputs = [
           pkgs.pkg-config
@@ -22,6 +26,7 @@
           pkgs.e2fsprogs
           pkgs.fakeroot
           pkgs.socat
+          pkgs.util-linux
         ];
         buildInputs = [ libkrun ];
 

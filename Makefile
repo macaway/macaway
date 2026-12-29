@@ -20,10 +20,24 @@ rootfs.img: | vm
 	debugfs -R "stat /usr/bin/socat" $@.tmp 2>&1 | grep -q Inode:
 	mv $@.tmp $@
 
+# Preallocated copy of the flake's NixOS disk, grown to DISK_SIZE. Existing images
+# are kept; delete nixos.img to pick up changes to nixos.nix.
+nixos.img: DISK_SIZE = 4G
+nixos.img:
+	rm -f $@.tmp
+	img=$$(nix build --no-link --print-out-paths .#nixos-disk) && cp --sparse=never --no-preserve=mode $$img $@.tmp
+	fallocate -l $(DISK_SIZE) $@.tmp
+	e2fsck -fp $@.tmp || [ $$? -eq 1 ]
+	resize2fs $@.tmp
+	mv $@.tmp $@
+
 run: vm rootfs.img
 	./vm rootfs.img
 
-test: vm rootfs.img
+run-nixos: vm nixos.img
+	./vm nixos.img /init
+
+test: vm rootfs.img nixos.img
 	./test.sh
 
-.PHONY: all run test
+.PHONY: all run run-nixos test

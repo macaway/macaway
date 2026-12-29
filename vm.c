@@ -62,6 +62,9 @@ int main(int argc, char **argv) {
     // libkrun passes arguments on the kernel command line: they cannot contain
     // double quotes, and the total length is limited.
     char **cmd = argc > 2 ? argv + 2 : shell;
+    // /init is a whole system (NixOS): it runs as PID 1 and configures the
+    // network itself. Anything else runs under libkrun's init.
+    int boot = strcmp(cmd[0], "/init") == 0;
 
     // Two VMs writing to one image corrupt it.
     int lock = open(disk, O_RDWR | O_CLOEXEC);
@@ -78,7 +81,7 @@ int main(int argc, char **argv) {
 
     uint8_t mac[] = {0x5a, 0x94, 0xef, 0xe4, 0x0c, 0xee};
     CHECK(krun_add_net_unixstream(ctx, NULL, start_passt(), mac, COMPAT_NET_FEATURES,
-                                  NET_FLAG_DHCP_CLIENT));
+                                  boot ? 0 : NET_FLAG_DHCP_CLIENT));
 
     // Plain vsock, without TSI (libkrun's socket forwarding): the network is virtio-net.
     CHECK(krun_disable_implicit_vsock(ctx));
@@ -95,6 +98,7 @@ int main(int argc, char **argv) {
         "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
         "HOSTNAME=workvm",
         term,
+        boot ? "KRUN_INIT_PID1=1" : NULL,
         NULL,
     };
     CHECK(krun_set_workdir(ctx, "/root"));
