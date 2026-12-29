@@ -10,8 +10,8 @@ CFLAGS := -O2 -g -std=gnu11 -fno-strict-aliasing $(INC) -MMD -MP \
           -Wall -Wno-unused-function -Werror=implicit-function-declaration -Werror=incompatible-pointer-types
 LIBS := -lvulkan -lpthread -lm -ldl
 ifeq ($(shell uname),Darwin)
-# retains and releases Metal heaps
-LIBS += -lobjc
+LIBS += -lobjc -framework Foundation -framework Metal -framework IOSurface
+SURFACE := wk_surface.o
 endif
 
 # without the parts for Linux and Android that VKR_POOL replaces
@@ -19,7 +19,7 @@ VSRC := $(filter-out %/vkr_allocator.c %/vkr_android.c %/vkr_device_memory.c,$(w
         $(V)/virgl_util.c \
         $(addprefix $(V)/mesa/util/,bitscan.c hash_table.c os_file.c os_misc.c ralloc.c u_cpu_detect.c u_debug.c u_math.c)
 SRC  := main.c wk_pool.c
-OBJ  := $(patsubst $(V)/%.c,$(B)/v/%.o,$(VSRC)) $(SRC:%.c=$(B)/%.o)
+OBJ  := $(patsubst $(V)/%.c,$(B)/v/%.o,$(VSRC)) $(SRC:%.c=$(B)/%.o) $(SURFACE:%=$(B)/%)
 
 all: $(B)/wulkan-host
 $(B)/wulkan-host: $(OBJ)
@@ -37,6 +37,9 @@ $(B)/v/%.o: $(V)/%.c
 $(B)/%.o: %.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c -o $@ $<
+$(B)/%.o: %.m
+	@mkdir -p $(@D)
+	$(CC) -O2 -g -Wall -MMD -MP -c -o $@ $<
 
 test: $(B)/pool_test
 	$(B)/pool_test

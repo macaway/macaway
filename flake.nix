@@ -160,6 +160,7 @@
               ./mesa-kosmickrisp-transform-feedback.patch
               # Includes nixpkgs' patch for the clang-libdir option.
               ./mesa-kosmickrisp-shared-images.patch
+              ./mesa-kosmickrisp-texture-import.patch
             ];
             mesonFlags = old.mesonFlags ++ [
               "-Dopengl=false"

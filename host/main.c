@@ -23,9 +23,13 @@
 
 #include "venus_hw.h"
 #include "wk_pool.h"
+#ifdef __APPLE__
+#include "wk_surface.h"
+#endif
 #include "proto/wulkan_proto.h"
 
 #define SOCK_PATH "vsock-wulkan.sock" /* vm.c maps it to the guest's vsock port 6432 */
+#define SURFACE_SOCK_PATH "wulkan-surfaces.sock" /* for the viewer, macOS only */
 
 static int sock = -1;
 static pthread_mutex_t send_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -312,6 +316,52 @@ handle_msg(struct work *work)
    pthread_mutex_unlock(&ctx->lock);
 }
 
+#ifdef __APPLE__
+/* Tells the viewer which IOSurface is behind the resource that the VM's display shows: each
+ * connection sends one resource id and gets one id for IOSurfaceLookup(), or 0.
+ */
+static void *
+surface_thread(void *arg)
+{
+   const int server = (int)(intptr_t)arg;
+   for (;;) {
+      const int client = accept(server, NULL, NULL);
+      if (client < 0) {
+         if (errno == EINTR || errno == ECONNABORTED)
+            continue;
+         quit(1, "cannot accept on " SURFACE_SOCK_PATH);
+      }
+      setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &(struct timeval){ .tv_sec = 1 },
+                 sizeof(struct timeval));
+      uint32_t id;
+      if (recv(client, &id, sizeof(id), MSG_WAITALL) == sizeof(id)) {
+         pthread_mutex_lock(&resources_lock);
+         struct resource *res = table_find(resources, id, false);
+         id = res && res->blob.type == VIRGL_RESOURCE_FD_OPAQUE
+                 ? wk_surface_id(res->blob.shared)
+                 : 0;
+         pthread_mutex_unlock(&resources_lock);
+         send(client, &id, sizeof(id), 0);
+      }
+      close(client);
+   }
+}
+
+static void
+serve_surfaces(void)
+{
+   const struct sockaddr_un addr = { .sun_family = AF_UNIX, .sun_path = SURFACE_SOCK_PATH };
+   const int server = socket(AF_UNIX, SOCK_STREAM, 0);
+   unlink(SURFACE_SOCK_PATH);
+   pthread_t thread;
+   if (server < 0 || bind(server, (const struct sockaddr *)&addr, sizeof(addr)) ||
+       chmod(SURFACE_SOCK_PATH, 0600) || listen(server, 8) ||
+       pthread_create(&thread, NULL, surface_thread, (void *)(intptr_t)server))
+      quit(1, "cannot listen on " SURFACE_SOCK_PATH);
+   pthread_detach(thread);
+}
+#endif
+
 /* Until wulkand listens, libkrun closes the connection at once. */
 static void
 connect_to_vm(struct wk_msg *msg, struct wk_hello *hello)
@@ -381,6 +431,10 @@ main(int argc, char **argv)
       quit(1, "bad hello");
    hello.section[sizeof(hello.section) - 1] = 0;
    wk_pool_init(map_pool(argv[1], hello.section, hello.pool_size), hello.pool_size);
+
+#ifdef __APPLE__
+   serve_surfaces();
+#endif
 
    struct virgl_renderer_capset_venus capset;
    vkr_get_capset(&capset, 0);
