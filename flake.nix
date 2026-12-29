@@ -7,12 +7,23 @@
     url = "github:weaselway/wulkand";
     flake = false;
   };
+  # The Venus renderer of wulkan-host, patched with virglrenderer-pool.patch.
+  inputs.virglrenderer = {
+    url = "github:weaselway/virglrenderer";
+    flake = false;
+  };
+  inputs.venus-protocol = {
+    url = "git+https://gitlab.freedesktop.org/virgl/venus-protocol.git?ref=refs/tags/v1.1.3";
+    flake = false;
+  };
 
   outputs =
     {
       self,
       nixpkgs,
       wulkan,
+      virglrenderer,
+      venus-protocol,
     }:
     let
       system = "aarch64-linux";
@@ -66,11 +77,32 @@
             postInstall = builtins.replaceStrings [ "xargs -d" ] [ "xargs -r -d" ] old.postInstall;
           });
 
+      # Runs the guest's Vulkan commands on the host, see host/main.c.
+      wulkan-host = pkgs.stdenv.mkDerivation {
+        name = "wulkan-host";
+        src = ./host;
+        nativeBuildInputs = [ (pkgs.python3.withPackages (p: [ p.mako ])) ];
+        buildInputs = [ pkgs.vulkan-loader ];
+        makeFlags = [
+          "VIRGLRENDERER=${
+            pkgs.applyPatches {
+              name = "virglrenderer-pool";
+              src = virglrenderer;
+              patches = [ ./virglrenderer-pool.patch ];
+            }
+          }"
+          "VENUS_PROTOCOL=${venus-protocol}"
+          "WULKAN=${wulkan}"
+        ];
+        enableParallelBuilding = true;
+        doCheck = true;
+        installPhase = "install -D build/wulkan-host $out/bin/wulkan-host";
+      };
+
       shell = pkgs.mkShell {
         nativeBuildInputs = [
           pkgs.pkg-config
           pkgs.passt
-          pkgs.python3 # dummy-host.py
           pkgs.socat
           pkgs.util-linux
         ];
@@ -81,7 +113,7 @@
       nixosConfigurations.workvm = nixos;
       packages.${system} = {
         nixos-disk = nixos.config.system.build.disk;
-        inherit kernel;
+        inherit kernel wulkan-host;
       };
 
       devShells.${system} = {
@@ -89,10 +121,15 @@
         # Boots our kernel and builds modules for it. The first use builds the kernel.
         kernel = shell.overrideAttrs (old: {
           # The module build warns if pahole is missing.
-          nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.pahole ];
+          nativeBuildInputs = old.nativeBuildInputs ++ [
+            pkgs.pahole
+            wulkan-host
+          ];
           VM_KERNEL = "${kernel}/Image";
           VM_SHARE = "module";
           VM_POOL = "pool";
+          # A software Vulkan driver for wulkan-host, see the README.
+          LAVAPIPE_ICD = "${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.aarch64.json";
           KDIR = "${kernel.dev}/lib/modules/${kernel.modDirVersion}/build";
         });
       };

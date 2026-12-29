@@ -19,7 +19,42 @@
     "root": {
       "inputs": {
         "nixpkgs": "nixpkgs",
+        "venus-protocol": "venus-protocol",
+        "virglrenderer": "virglrenderer",
         "wulkan": "wulkan"
+      }
+    },
+    "venus-protocol": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1788710361,
+        "narHash": "sha256-epSb26uLAbHYBDr+ju6rzFu4ozD/LUpRuou6hA/BFRM=",
+        "ref": "refs/tags/v1.1.3",
+        "rev": "ca19b6358d7cc491bc3e4de76f04c6700876a8fa",
+        "revCount": 389,
+        "type": "git",
+        "url": "https://gitlab.freedesktop.org/virgl/venus-protocol.git"
+      },
+      "original": {
+        "ref": "refs/tags/v1.1.3",
+        "type": "git",
+        "url": "https://gitlab.freedesktop.org/virgl/venus-protocol.git"
+      }
+    },
+    "virglrenderer": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798497870,
+        "narHash": "sha256-Y7gh6KV6oiUGYksq1mgEkuSudABaBP3aoN4vLmlN9lE=",
+        "owner": "weaselway",
+        "repo": "virglrenderer",
+        "rev": "04142a5f62f3a5df7ec455ac38f2afa961d43296",
+        "type": "github"
+      },
+      "original": {
+        "owner": "weaselway",
+        "repo": "virglrenderer",
+        "type": "github"
       }
     },
     "wulkan": {
