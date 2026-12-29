@@ -43,7 +43,6 @@ for _ in $(seq 30); do [ -e /dev/dri/renderD128 ] && break; sleep 1; done
 echo render=$(basename $(readlink -f /sys/class/drm/renderD128/device))
 export VK_DRIVER_FILES=/run/opengl-driver/share/vulkan/icd.d/virtio_icd.aarch64.json
 timeout 60 vulkaninfo --summary | grep deviceName
-# The tiled lines fail: lavapipe's memory is all mappable, which the test does not expect.
 timeout 60 wulkan-dmabuf-test
 unset VK_DRIVER_FILES
 EOG
@@ -103,6 +102,8 @@ if [ -n "${KDIR:-}" ]; then
     expect 'render=wulkan' "$tmp/out"
     expect 'wulkan-host: connected' "$tmp/host"
     expect 'deviceName += Virtio-GPU Venus' "$tmp/out"
+    [ "$(grep -Ec 'modifier 7[0-9a-f]{15} .*: ok' "$tmp/out")" = 6 ] ||
+        { echo "FAIL: sharing tiled dma-bufs" >&2; exit 1; }
     [ "$(grep -Ec 'modifier 0000000000000000 .*: ok, mmap ok' "$tmp/out")" = 4 ] ||
         { echo "FAIL: sharing linear dma-bufs" >&2; exit 1; }
 fi

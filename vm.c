@@ -31,7 +31,7 @@
 #define VSOCK_WULKAN_PORT 6432
 #define VSOCK_WULKAN_SOCK "vsock-wulkan.sock"
 // Address space for files that the guest maps directly (DAX).
-#define POOL_WINDOW_SIZE (512ULL << 20)
+#define POOL_WINDOW_SIZE (2560ULL << 20)
 
 static void die(const char *what) {
     perror(what);

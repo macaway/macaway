@@ -100,7 +100,7 @@ vulkaninfo --summary     # "Virtio-GPU Venus (...)" with the host's GPU
 wulkan-dmabuf-test       # two processes share images
 ```
 
-`wulkan-host` needs `VK_EXT_external_memory_host` from the host's driver, to use memory that the guest can map. Mesa's Honeykrisp (the Apple GPU driver on Linux) lacks it, so the commands for Linux use lavapipe, which renders on the CPU. With lavapipe, the tiled lines of `wulkan-dmabuf-test` print `WRONG, but can be mapped`: all its memory is mappable, which the test does not expect. For OpenGL in the guest, set `MESA_LOADER_DRIVER_OVERRIDE=zink`, and with lavapipe also `LIBGL_ALWAYS_SOFTWARE=1`.
+`wulkan-host` needs `VK_EXT_external_memory_host` from the host's driver, to use memory that the guest can map. Mesa's Honeykrisp (the Apple GPU driver on Linux) lacks it, so the commands for Linux use lavapipe, which renders on the CPU. For OpenGL in the guest, set `MESA_LOADER_DRIVER_OVERRIDE=zink`, and with lavapipe also `LIBGL_ALWAYS_SOFTWARE=1`.
 
 ### How the host works
 
@@ -109,11 +109,11 @@ The host is virglrenderer's Venus renderer (the part of QEMU's virtio-gpu that r
 - Host-visible memory is allocated in the pool and imported with `VK_EXT_external_memory_host`. The guest mmaps the same range of the pool.
 - Other memory is shared between guest processes as opaque file descriptors (`VK_KHR_external_memory_fd`), or on macOS as Metal heaps (`VK_EXT_external_memory_metal`).
 - If all memory of the GPU is host-visible, the guest gets an additional memory type that is not. Otherwise everything would be in the pool, where KosmicKrisp cannot place images with optimal tiling.
-- The guest's dma-buf and DRM format modifier extensions are implemented with these two.
+- The guest's dma-buf and DRM format modifier extensions are implemented with these two. The modifier `0x7000000000000002` marks images that `card0` accepts for display. For now they are the same as other shared images with optimal tiling.
 
 The image builds `wulkan.ko` and the daemon `wulkand` for the flake's kernel, patched with `wulkan-linux-7.4.patch`. On boot, the `wulkand` service loads the module and waits for a host on vsock port 6432. Once one connects, `/dev/dri/renderD128` and a virtual display (`card0`) appear. With libkrun's kernel the service is skipped.
 
-`vm` provides the two things wulkand needs: port 6432 as the socket `vsock-wulkan.sock`, and with `VM_POOL` set, a directory shared with the guest as memory that both sides map (the "pool", a virtiofs DAX window). The pool is 256 MiB (set in `nixos.nix`), shared by all guest programs.
+`vm` provides the two things wulkand needs: port 6432 as the socket `vsock-wulkan.sock`, and with `VM_POOL` set, a directory shared with the guest as memory that both sides map (the "pool", a virtiofs DAX window). The pool is at most 2 GiB (set in `nixos.nix`), shared by all guest programs.
 
 To update wulkan or the renderer, run `nix flake update wulkan virglrenderer`. `virglrenderer-pool.patch` may need changes then.
 
