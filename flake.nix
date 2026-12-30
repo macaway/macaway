@@ -22,6 +22,12 @@
     flake = false;
   };
 
+  # The viewer for the guest's desktop, patched with freerdp-macos-viewer.patch.
+  inputs.freerdp = {
+    url = "github:weaselway/freerdp?ref=weaselway/wulkan";
+    flake = false;
+  };
+
   outputs =
     {
       self,
@@ -30,6 +36,7 @@
       weaselway,
       virglrenderer,
       venus-protocol,
+      freerdp,
     }:
     let
       system = "aarch64-linux";
@@ -169,6 +176,63 @@
             postFixup = "";
           });
 
+      # The SDL client of FreeRDP, which draws the guest's frames with Metal.
+      # Only the features that weaselwayd in the guest uses.
+      sdl-freerdp = darwin.stdenv.mkDerivation {
+        name = "sdl-freerdp";
+        src = freerdp;
+        patches = [ ./freerdp-macos-viewer.patch ];
+        nativeBuildInputs = [
+          darwin.cmake
+          darwin.ninja
+          darwin.pkg-config
+        ];
+        buildInputs = [
+          darwin.sdl3
+          darwin.sdl3-ttf
+          darwin.openssl
+          darwin.zlib
+          darwin.cjson
+          darwin.uriparser
+        ];
+        cmakeFlags = nixpkgs.lib.mapAttrsToList nixpkgs.lib.cmakeBool {
+          BUILD_SHARED_LIBS = false;
+          WITH_CLIENT_SDL = true;
+          WITH_CLIENT_SDL3 = true;
+          WITH_CLIENT_SDL2 = false;
+          WITH_SDL_LINK_SHARED = true;
+          WITH_CLIENT_MAC = false;
+          WITH_X11 = false;
+          WITH_SERVER = false;
+          WITH_WINPR_TOOLS = false;
+          WITH_MANPAGES = false;
+          WITH_KRB5 = false;
+          WITH_TIMEZONE_ICU = false;
+          WITH_FFMPEG = false;
+          WITH_SWSCALE = false;
+          WITH_OPUS = false;
+          WITH_CUPS = false;
+          WITH_FUSE = false;
+          WITH_WEBVIEW = false;
+          WITH_PKCS11 = false;
+          WITH_SMARTCARD_PCSC = false;
+          WITH_SMARTCARD_EMULATE = false;
+          CHANNEL_SMARTCARD = false;
+          CHANNEL_URBDRC = false;
+          USE_UNWIND = false;
+        };
+        # Static libraries for other programs, with broken pkg-config files.
+        postInstall = "rm -r $out/lib $out/include";
+      };
+      # Shows the desktop of the VM started in the same directory. weaselwayd
+      # asks for no login, but the client wants the arguments.
+      viewer = darwin.writeShellScriptBin "viewer" ''
+        exec ${sdl-freerdp}/bin/sdl-freerdp /v:"$PWD/vsock-rdp.sock" /u:dummy /d:dummy /p:dummy /sec:rdp \
+          /dynamic-resolution /w:1280 /h:800 /audio-mode:redirect +sdl-allow-screensaver \
+          +auto-reconnect /auto-reconnect-max-retries:1000 /timeout:1000 \
+          /hotkey-mod:rwin+rshift /log-level:warn "$@"
+      '';
+
       shell = pkgs.mkShell {
         nativeBuildInputs = [
           pkgs.pkg-config
@@ -187,7 +251,7 @@
         wulkan-host = wulkan-host pkgs;
       };
       packages.aarch64-darwin = {
-        inherit kosmickrisp;
+        inherit kosmickrisp viewer;
         wulkan-host = wulkan-host darwin;
       };
 
@@ -197,6 +261,7 @@
           darwin.gvproxy
           darwin.socat
           (wulkan-host darwin)
+          viewer
         ];
         buildInputs = [ darwin-libkrun ];
         # libkrun loads libkrunfw by name at run time.
