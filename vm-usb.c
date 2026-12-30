@@ -272,7 +272,8 @@ static bool submit(const struct header *h) {
     urb->in = in;
     t->dev_handle = handle;
     t->flags = LIBUSB_TRANSFER_FREE_BUFFER;
-    t->endpoint = ep | (in ? LIBUSB_ENDPOINT_IN : 0);
+    // On macOS libusb finds the control endpoint only without the direction.
+    t->endpoint = ep && in ? ep | LIBUSB_ENDPOINT_IN : ep;
     t->type = ep ? endpoint_types[ep | (in ? 16 : 0)] : LIBUSB_TRANSFER_TYPE_CONTROL;
     t->buffer = buffer;
     t->length = setup_size + length;
@@ -316,6 +317,8 @@ static bool submit(const struct header *h) {
     pthread_mutex_unlock(&lock);
 
     if (ok && done) {
+        if (err && err != LIBUSB_ERROR_PIPE && err != LIBUSB_ERROR_NO_DEVICE)
+            fprintf(stderr, "vm-usb: endpoint %u %s: %s\n", ep, in ? "in" : "out", libusb_strerror(err));
         enum libusb_transfer_status status = err == 0 ? LIBUSB_TRANSFER_COMPLETED
                                              : err == LIBUSB_ERROR_NO_DEVICE ? LIBUSB_TRANSFER_NO_DEVICE
                                              : err == LIBUSB_ERROR_PIPE      ? LIBUSB_TRANSFER_STALL

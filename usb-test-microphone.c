@@ -64,6 +64,8 @@ void libusb_free_transfer(struct libusb_transfer *t) {
 
 int libusb_submit_transfer(struct libusb_transfer *t) {
     if (t->type == LIBUSB_TRANSFER_TYPE_ISOCHRONOUS && !streaming) return LIBUSB_ERROR_NOT_FOUND;
+    // As libusb on macOS.
+    if (t->type == LIBUSB_TRANSFER_TYPE_CONTROL && t->endpoint) return LIBUSB_ERROR_NOT_FOUND;
     pthread_mutex_lock(&lock);
     struct item **p = &queue;
     while (*p) p = &(*p)->next;
