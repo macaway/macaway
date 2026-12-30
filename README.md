@@ -167,7 +167,7 @@ The pictures reach the Mac's screen without a copy:
 
 macOS lets every program of the Mac open these IOSurfaces by their number, so other local programs could read the guest's screen.
 
-The session comes from [weaselway](https://github.com/weaselway/weaselway). `weaselway/` has its NixOS module, its overlay, and its start script without the parts for WSL. The patches to Mesa and to the compositors (mutter, KWin, Hyprland) come from weaselway's flake input. `desktop.nix` has the settings of this VM.
+The session comes from [weaselway](https://github.com/weaselway/weaselway). `weaselway/` has its NixOS module, its overlay, its start script, and its patches to Mesa and to the compositors (mutter, KWin, Hyprland), without the parts for WSL. The patches are for the versions in the locked nixpkgs. If an update of nixpkgs breaks them, copy the matching ones from weaselway's `patches/`. `desktop.nix` has the settings of this VM.
 
 - The shell and OpenGL programs use zink (Mesa's OpenGL on Vulkan) on Venus. GTK programs use Venus directly.
 - Programs pass their windows to the shell, and the shell its frames to the display, as dma-bufs (handles to GPU memory). The pictures stay in GPU memory.

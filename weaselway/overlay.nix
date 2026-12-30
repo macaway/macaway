@@ -1,34 +1,34 @@
-# weaselway's packages for this VM: its patches to the compositors and Mesa come
-# from its own overlay, the packages for WSL are replaced.
+# weaselway's packages for this VM, without those for WSL.
 {
-  weaselway,
   wulkan,
   kernel,
 }:
 final: prev:
 let
   inherit (final) lib;
-  # Lazy: nothing here uses the packages made from these flakes.
-  upstream = import "${weaselway}/nix/overlay.nix" {
-    freerdp = null;
-    dxgdrm = null;
-    wulkan = null;
-  } final prev;
+  # Copies of weaselway's patches, for the versions in nixpkgs: mutter follows
+  # the viewer's resizes, KWin reports its damage, aquamarine and Hyprland follow
+  # mode changes, and KWin and Hyprland send no frame when only the cursor moved.
+  withPatches =
+    package: dir: more:
+    package.overrideAttrs (old: {
+      patches = (old.patches or [ ]) ++ lib.filesystem.listFilesRecursive dir ++ more;
+    });
 in
 {
-  mutter = upstream.mutter.overrideAttrs (old: {
-    patches = old.patches ++ [ ../mutter-background-monitors-changed.patch ];
-  });
-  inherit (upstream)
-    kdePackages
-    aquamarine
-    hyprland
-    weaselway-freerdp
-    ;
+  mutter = withPatches prev.mutter ./patches/mutter [ ../mutter-background-monitors-changed.patch ];
+  kdePackages = prev.kdePackages.overrideScope (
+    kfinal: kprev: { kwin = withPatches kprev.kwin ./patches/kwin [ ]; }
+  );
+  aquamarine = withPatches prev.aquamarine ./patches/aquamarine [ ];
+  hyprland = withPatches prev.hyprland ./patches/hyprland [ ];
+  # FFmpeg's backend treats 16-bit PCM as unsigned, which garbles audio both
+  # ways. Fixed upstream in 3.34.2.
+  weaselway-freerdp = withPatches prev.freerdp ./patches/freerdp [ ];
 
-  # Only the drivers that the VM uses.
+  # Fixes to Zink and Venus, and only the drivers that the VM uses.
   weaselway-mesa-wulkan =
-    (upstream.weaselway-mesa-wulkan.override {
+    (prev.mesa.override {
       galliumDrivers = [
         "zink"
         "llvmpipe"
@@ -36,7 +36,10 @@ in
       vulkanDrivers = [ "virtio" ];
     }).overrideAttrs
       (old: {
-        patches = old.patches ++ [ ../mesa-zink-modifier-features.patch ];
+        patches =
+          old.patches
+          ++ lib.filesystem.listFilesRecursive ./patches/mesa
+          ++ [ ../mesa-zink-modifier-features.patch ];
         # For drivers that are not built.
         mesonFlags = old.mesonFlags ++ [
           (lib.mesonEnable "gallium-va" false)

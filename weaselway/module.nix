@@ -4,7 +4,6 @@
   config,
   lib,
   pkgs,
-  weaselway,
   ...
 }:
 let
@@ -169,7 +168,7 @@ in
           pulse.enable = true;
           configPackages = [
             (pkgs.writeTextDir "share/pipewire/pipewire.conf.d/10-weaselway-rdp-audio.conf" (
-              builtins.readFile "${weaselway}/pipewire/pipewire.conf.d/10-weaselway-rdp-audio.conf"
+              builtins.readFile ./10-weaselway-rdp-audio.conf
             ))
           ];
         };

@@ -7,7 +7,6 @@
   self,
   kernel,
   wulkan,
-  weaselway,
   ...
 }:
 let
@@ -32,7 +31,7 @@ in
   ];
 
   nixpkgs.hostPlatform = "aarch64-linux";
-  nixpkgs.overlays = [ (import ./weaselway/overlay.nix { inherit weaselway wulkan kernel; }) ];
+  nixpkgs.overlays = [ (import ./weaselway/overlay.nix { inherit wulkan kernel; }) ];
   system.stateVersion = "26.11";
   nix.settings.experimental-features = [
     "nix-command"
@@ -126,11 +125,8 @@ in
 
   programs.sway.enable = true;
 
-  # nixos-rebuild inside the VM evaluates the flake, which needs these inputs.
-  system.extraDependencies = [
-    wulkan.outPath
-    weaselway.outPath
-  ];
+  # nixos-rebuild inside the VM evaluates the flake, which needs this input.
+  system.extraDependencies = [ wulkan.outPath ];
 
   # Register the store paths of the image in the Nix database on first boot.
   boot.postBootCommands = ''
