@@ -1,5 +1,5 @@
 diff --git a/client/SDL/SDL3/CMakeLists.txt b/client/SDL/SDL3/CMakeLists.txt
-index 56af58fd0..a6040b336 100644
+index 56af58fd0..0a9f7c356 100644
 --- a/client/SDL/SDL3/CMakeLists.txt
 +++ b/client/SDL/SDL3/CMakeLists.txt
 @@ -140,7 +140,19 @@ if(WIN32)
@@ -10,9 +10,9 @@ index 56af58fd0..a6040b336 100644
    list(APPEND LIBS hid d3d11 d3d12 dxgi)
 +elseif(APPLE)
 +  set(MAC_SRCS sdl_metal_presenter.mm sdl_mac_vblank.mm sdl_mac_text_canvas.mm
-+               sdl_mac_hdr_info.mm sdl_mac_menu.mm)
++               sdl_mac_hdr_info.mm sdl_mac_menu.mm sdl_mac_input.mm)
 +  set_source_files_properties(${MAC_SRCS} PROPERTIES COMPILE_OPTIONS -fobjc-arc)
-+  list(APPEND SRCS sdl_d3d11_presenter.hpp sdl_text_canvas.hpp ${MAC_SRCS})
++  list(APPEND SRCS sdl_d3d11_presenter.hpp sdl_text_canvas.hpp sdl_mac_input.hpp ${MAC_SRCS})
 +  list(APPEND SRCS sdl_win32_vblank.hpp sdl_win32_vblank.cpp)
 +  list(APPEND SRCS sdl_win32_refresh_rate.hpp)
 +  list(APPEND SRCS sdl_win32_power.hpp sdl_mac_power.cpp)
@@ -45,7 +45,7 @@ index 54f6a0524..d75094f95 100644
  		{ sdl_win32_power_inhibit(flags); };
  		/* Starts watching the lock state while the user is at the session. */
 diff --git a/client/SDL/SDL3/sdl_context.cpp b/client/SDL/SDL3/sdl_context.cpp
-index 5587feff8..49b204143 100644
+index 5587feff8..328447e47 100644
 --- a/client/SDL/SDL3/sdl_context.cpp
 +++ b/client/SDL/SDL3/sdl_context.cpp
 @@ -46,9 +46,11 @@
@@ -72,7 +72,7 @@ index 5587feff8..49b204143 100644
  	_args.push_back({ sdl_zero_copy, COMMAND_LINE_VALUE_BOOL, nullptr, BoolValueFalse, nullptr, -1,
  	                  nullptr,
  	                  "Presenter copies gfxredir frames on the GPU with Direct3D 12 (Windows), "
-@@ -135,7 +137,7 @@ SdlContext::SdlContext(rdpContext* context)
+@@ -135,11 +137,12 @@ SdlContext::SdlContext(rdpContext* context)
  	                  nullptr, -1, nullptr,
  	                  "Offer HDR to the server while the monitor has HDR on (auto), always, and "
  	                  "tone map its frames to SDR while the monitor has HDR off (always) or in any "
@@ -81,7 +81,22 @@ index 5587feff8..49b204143 100644
  	                  "weaselwayd)" });
  	_args.push_back({ sdl_touchpad_gestures, COMMAND_LINE_VALUE_BOOL, nullptr, BoolValueFalse,
  	                  nullptr, -1, nullptr,
-@@ -1718,15 +1720,25 @@ bool SdlContext::moveMouseTo(const SDL_FPoint& pos)
+-	                  "Forward 3+ finger touchpad gestures as touch input (Windows)" });
++	                  "Forward 3+ finger touchpad gestures as touch input (Windows, macOS in "
++	                  "full screen)" });
+ 	_args.push_back({ sdl_windows, COMMAND_LINE_VALUE_REQUIRED, "<count>", nullptr, nullptr, -1,
+ 	                  nullptr,
+ 	                  "Show the desktop as <count> monitors side by side, each in a window of "
+@@ -147,7 +150,7 @@ SdlContext::SdlContext(rdpContext* context)
+ 	_args.push_back({ sdl_touchpad_raw, COMMAND_LINE_VALUE_BOOL, nullptr, BoolValueFalse, nullptr,
+ 	                  -1, nullptr,
+ 	                  "Forward every touchpad contact as touch input, for the server to move "
+-	                  "its pointer with (Windows)" });
++	                  "its pointer with (Windows, macOS with /mouse:relative)" });
+ 	_args.push_back({ sdl_draw_cursor, COMMAND_LINE_VALUE_BOOL, nullptr, BoolValueFalse, nullptr,
+ 	                  -1, nullptr,
+ 	                  "Draw the remote cursor where the server's cursor plane is, instead of "
+@@ -1718,15 +1721,25 @@ bool SdlContext::moveMouseTo(const SDL_FPoint& pos)
  		return true;
  
  	const auto id = SDL_GetWindowID(window);
@@ -110,7 +125,7 @@ index 5587feff8..49b204143 100644
  	{
  		const SDL_Rect r{ static_cast<int>(spos.x), static_cast<int>(spos.y), 1, 1 };
  		std::ignore = SDL_SetWindowMouseRect(window, &r);
-@@ -2211,8 +2223,9 @@ std::vector<SdlInputWindow> SdlContext::inputWindows(SDL_WindowID id, const SDL_
+@@ -2211,8 +2224,9 @@ std::vector<SdlInputWindow> SdlContext::inputWindows(SDL_WindowID id, const SDL_
  			continue;
  
  		auto input = inputWindowGeometry(window.window(), window.renderer());
@@ -122,7 +137,7 @@ index 5587feff8..49b204143 100644
  		if ((window.renderer() || window.hasPresenter()) && useLocalScale())
  			input.scale = _localScale;
  		/* Without /multimon or /sdl-windows the single window is the only 'monitor': it shows the
-@@ -2238,7 +2251,11 @@ SDL_FPoint SdlContext::pixelToScreen(SDL_WindowID id, const SDL_FPoint& pos)
+@@ -2238,7 +2252,11 @@ SDL_FPoint SdlContext::pixelToScreen(SDL_WindowID id, const SDL_FPoint& pos)
  	}
  
  	if (w->hasPresenter())
@@ -135,7 +150,7 @@ index 5587feff8..49b204143 100644
  
  	/* Ignore errors here, sometimes SDL has no renderer */
  	auto renderer = w->renderer();
-@@ -2555,7 +2572,7 @@ bool SdlContext::usesRenderThread() const
+@@ -2555,7 +2573,7 @@ bool SdlContext::usesRenderThread() const
  
  void SdlContext::requestRedraw()
  {
@@ -144,7 +159,7 @@ index 5587feff8..49b204143 100644
  	_renderRedraw = true;
  	if (_renderWake)
  		(void)SetEvent(_renderWake);
-@@ -2564,7 +2581,7 @@ void SdlContext::requestRedraw()
+@@ -2564,7 +2582,7 @@ void SdlContext::requestRedraw()
  
  void SdlContext::startRenderThread()
  {
@@ -153,7 +168,7 @@ index 5587feff8..49b204143 100644
  	if (_renderThread.joinable() || _windows.empty())
  		return;
  	for (const auto& window : _windows)
-@@ -2592,7 +2609,7 @@ void SdlContext::startRenderThread()
+@@ -2592,7 +2610,7 @@ void SdlContext::startRenderThread()
  
  void SdlContext::stopRenderThread()
  {
@@ -162,7 +177,7 @@ index 5587feff8..49b204143 100644
  	if (!_renderThread.joinable())
  		return;
  	/* Updates queued from here on go to the SDL thread again, which may draw
-@@ -2606,7 +2623,7 @@ void SdlContext::stopRenderThread()
+@@ -2606,7 +2624,7 @@ void SdlContext::stopRenderThread()
  
  void SdlContext::renderThreadMain()
  {
@@ -171,7 +186,7 @@ index 5587feff8..49b204143 100644
  	std::vector<HANDLE> handles;
  	std::vector<SdlWindow*> waiting;
  	/* Uploads happened whose superseded gfxredir buffers are not acked yet,
-@@ -3056,10 +3073,13 @@ void SdlContext::gfxRedirDropPool(UINT64 poolId)
+@@ -3056,10 +3074,13 @@ void SdlContext::gfxRedirDropPool(UINT64 poolId)
  void SdlContext::vailOpen(WwDisplayClientContext* ww)
  {
  	WINPR_ASSERT(ww);
@@ -187,7 +202,7 @@ index 5587feff8..49b204143 100644
  
  	ww->custom = this;
  	ww->VailTarget = [](WwDisplayClientContext* context, UINT16 monitor, UINT32 generation,
-@@ -3096,13 +3116,17 @@ void SdlContext::vailOpen(WwDisplayClientContext* ww)
+@@ -3096,13 +3117,17 @@ void SdlContext::vailOpen(WwDisplayClientContext* ww)
  void SdlContext::cursorOpen(WwDisplayClientContext* ww)
  {
  	WINPR_ASSERT(ww);
@@ -207,7 +222,7 @@ index 5587feff8..49b204143 100644
  		return;
  	}
  
-@@ -3129,7 +3153,7 @@ bool SdlContext::setDrawCursor(bool on)
+@@ -3129,7 +3154,7 @@ bool SdlContext::setDrawCursor(bool on)
  {
  	if (on == _drawCursor)
  		return true;
@@ -216,7 +231,7 @@ index 5587feff8..49b204143 100644
  	if (!on)
  		setDrawnCursorImage(nullptr, {});
  	_drawCursor = on;
-@@ -3183,7 +3207,7 @@ void SdlContext::cursorPosition(UINT16 monitor, INT32 x, INT32 y, UINT32 flags)
+@@ -3183,7 +3208,7 @@ void SdlContext::cursorPosition(UINT16 monitor, INT32 x, INT32 y, UINT32 flags)
  
  void SdlContext::wakeRenderThread()
  {
@@ -225,7 +240,7 @@ index 5587feff8..49b204143 100644
  	if (_renderWake)
  		(void)SetEvent(_renderWake);
  #endif
-@@ -3677,7 +3701,7 @@ int64_t SdlContext::monitorId(uint32_t index) const
+@@ -3677,7 +3702,7 @@ int64_t SdlContext::monitorId(uint32_t index) const
  
  bool SdlContext::pushUpdate(std::vector<SDL_Rect>&& rects)
  {
@@ -234,7 +249,7 @@ index 5587feff8..49b204143 100644
  	/* The render thread takes it from here; no event for the SDL thread. */
  	if (_renderActive)
  	{
-@@ -3874,7 +3898,7 @@ void SdlContext::hideNotification(Uint32 serial)
+@@ -3874,7 +3899,7 @@ void SdlContext::hideNotification(Uint32 serial)
  
  void SdlContext::notifyUploadPath(int path)
  {
@@ -243,7 +258,7 @@ index 5587feff8..49b204143 100644
  	/* Every window reports its own change; tell the user once. */
  	if (path == _uploadPath)
  		return;
-@@ -3894,7 +3918,7 @@ void SdlContext::notifyUploadPath(int path)
+@@ -3894,7 +3919,7 @@ void SdlContext::notifyUploadPath(int path)
  			text = "GPU sharing over VAIL,\ncopied from the other GPU through system memory";
  			break;
  		case Path::host:
@@ -327,14 +342,61 @@ index b043bb479..7d162e253 100644
  	/* When each window last moved, in SDL ticks. */
  	std::map<SDL_WindowID, Uint64> _moved;
 diff --git a/client/SDL/SDL3/sdl_freerdp.cpp b/client/SDL/SDL3/sdl_freerdp.cpp
-index 49cc68294..549ad3f46 100644
+index 49cc68294..ea6f8fca0 100644
 --- a/client/SDL/SDL3/sdl_freerdp.cpp
 +++ b/client/SDL/SDL3/sdl_freerdp.cpp
-@@ -836,6 +836,7 @@ int main(int argc, char* argv[])
+@@ -79,6 +79,9 @@
+ #include "sdl_win32_edge_push.hpp"
+ #include "sdl_win32_touchpad.hpp"
+ #endif
++#if defined(__APPLE__)
++#include "sdl_mac_input.hpp"
++#endif
+ #include "sdl_utils.hpp"
+ 
+ #if defined(_WIN32)
+@@ -232,6 +235,9 @@ static bool SDLCALL sdl_win32_message_hook(void* userdata, MSG* msg)
+ 
+ 				if (!sdl->handleEvent(windowEvent))
+ 					throw ErrorMsg{ -1, windowEvent.type, "sdl->handleEvent" };
++#if defined(__APPLE__)
++				sdl::mac::updateTouchpad();
++#endif
+ 
+ 				switch (windowEvent.type)
+ 				{
+@@ -799,6 +805,13 @@ int main(int argc, char* argv[])
+ 		return -1;
+ #endif
+ 
++#if defined(__APPLE__)
++	/* The fingers move the server's pointer, so clicks must not come with a position of ours. */
++	if (sdl->touchpadRaw() &&
++	    !freerdp_settings_set_bool(settings, FreeRDP_MouseUseRelativeMove, TRUE))
++		return -1;
++#endif
++
+ 	/* /mouse:relative grabs the mouse in relative mode. The cursor stays visible, held where the
+ 	 * server puts its pointer, and the server says where with pointer position updates, which
+ 	 * the client ignores without GrabMouse. */
+@@ -836,6 +849,20 @@ int main(int argc, char* argv[])
  	/* macOS has no num lock state, SDL_KMOD_NUM always starts off and we would turn num lock
  	 * off on the server with every sync. Start with it on, the server LEDs take over from there. */
  	SDL_SetModState(SDL_GetModState() | SDL_KMOD_NUM);
 +	sdl::utils::removeMenuShortcuts();
++	if (sdl::utils::isCocoaDriver())
++	{
++		sdl::mac::useRawMouseMotion();
++		if (sdl->touchpadGestures())
++		{
++			/* Without the touch channel the fingers would become mouse clicks. */
++			if (!sdl::mac::forwardTouchpad(sdl->touchpadRaw()))
++				WLog_Print(sdl->getWLog(), WLOG_WARN,
++				           "raw touchpad forwarding unavailable on this system");
++			else if (!freerdp_settings_set_bool(settings, FreeRDP_MultiTouchInput, TRUE))
++				return -1;
++		}
++	}
  #endif
  
  	/* Redirect SDL log messages to wLog */
@@ -387,6 +449,349 @@ index 000000000..6ad02a2f2
 +		      /* Display P3, D65 */
 +		      .primaries = { 34000, 16000, 13250, 34500, 7500, 3000, 15635, 16450 } };
 +	return true;
++}
+diff --git a/client/SDL/SDL3/sdl_mac_input.hpp b/client/SDL/SDL3/sdl_mac_input.hpp
+new file mode 100644
+index 000000000..2c686e3f8
+--- /dev/null
++++ b/client/SDL/SDL3/sdl_mac_input.hpp
+@@ -0,0 +1,35 @@
++/**
++ * FreeRDP: A Remote Desktop Protocol Implementation
++ * Raw mouse and trackpad input on macOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++namespace sdl::mac
++{
++	/* Relative mouse motion comes from the device from here on, without macOS' acceleration. */
++	void useRawMouseMotion();
++
++	/* Forwards the fingers on the trackpad as SDL finger events while the keyboard is captured, for
++	 * the server's input stack to make gestures of. Gestures of three and more fingers only in full
++	 * screen, where macOS can be kept from acting on them. With @raw every finger is forwarded, and
++	 * the motion and scrolling macOS makes of them is dropped. False without the system's
++	 * (private) trackpad interface. */
++	[[nodiscard]] bool forwardTouchpad(bool raw);
++
++	/* Starts and stops the forwarding with the focus, the keyboard grab and full screen. For the
++	 * main thread, after each event. */
++	void updateTouchpad();
++} // namespace sdl::mac
+diff --git a/client/SDL/SDL3/sdl_mac_input.mm b/client/SDL/SDL3/sdl_mac_input.mm
+new file mode 100644
+index 000000000..a34c7445c
+--- /dev/null
++++ b/client/SDL/SDL3/sdl_mac_input.mm
+@@ -0,0 +1,296 @@
++/**
++ * FreeRDP: A Remote Desktop Protocol Implementation
++ * Raw mouse and trackpad input on macOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "sdl_mac_input.hpp"
++
++#include <algorithm>
++#include <map>
++#include <vector>
++
++#include <dlfcn.h>
++
++#include <SDL3/SDL.h>
++
++#include <freerdp/log.h>
++
++#import <Cocoa/Cocoa.h>
++
++#define TAG CLIENT_TAG("SDL.touchpad")
++
++namespace
++{
++	/* A finger in a frame of the private MultitouchSupport.framework, as others have worked it
++	 * out: there is no header. */
++	struct Contact
++	{
++		int32_t frame;
++		double timestamp;
++		int32_t path; /* stays the same while the finger is down */
++		int32_t state;
++		int32_t fingerId;
++		int32_t handId;
++		float x; /* 0 to 1, from the lower left corner */
++		float y;
++		float unused[13];
++		float density;
++	};
++	static_assert(sizeof(Contact) == 96);
++
++	constexpr int32_t kStateMakeTouch = 3;
++	constexpr int32_t kStateTouching = 4;
++
++	using Device = const void*;
++	using FrameCallback = int (*)(Device, const Contact*, int, double, int);
++
++	struct
++	{
++		CFArrayRef (*createList)();
++		int (*getSize)(Device, int*, int*);
++		void (*addCallback)(Device, FrameCallback);
++		void (*removeCallback)(Device, FrameCallback);
++		int (*start)(Device, int);
++		int (*stop)(Device);
++	} s_mt;
++
++	struct Finger
++	{
++		SDL_FingerID id;
++		SDL_FPoint pos;
++	};
++
++	constexpr SDL_TouchID kTouchID = 0x4652445054504144ULL; /* "FRDPTPAD" */
++
++	/* All of this belongs to the main thread. */
++	bool s_enabled = false;
++	bool s_raw = false;
++	bool s_fullscreen = false;   /* macOS' own gestures are blocked */
++	SDL_WindowID s_windowID = 0; /* gets the fingers, 0 if they are macOS' */
++	std::map<SDL_FingerID, SDL_FPoint> s_down;
++
++	void pushFinger(SDL_EventType type, SDL_FingerID id, const SDL_FPoint& pos)
++	{
++		SDL_Event ev{};
++		ev.tfinger.type = type;
++		ev.tfinger.timestamp = SDL_GetTicksNS();
++		ev.tfinger.touchID = kTouchID;
++		ev.tfinger.fingerID = id;
++		ev.tfinger.x = pos.x;
++		ev.tfinger.y = pos.y;
++		ev.tfinger.pressure = 1.0f;
++		ev.tfinger.windowID = s_windowID;
++		SDL_PushEvent(&ev);
++	}
++
++	/* The fingers that are on the trackpad now. */
++	void handleFrame(std::vector<Finger> fingers)
++	{
++		const size_t gesture = 3;
++		if ((fingers.size() < (s_raw ? 1 : gesture)) ||
++		    (!s_fullscreen && (fingers.size() >= gesture)))
++			fingers.clear();
++
++		for (auto it = s_down.begin(); it != s_down.end();)
++		{
++			const auto id = it->first;
++			if (std::any_of(fingers.begin(), fingers.end(),
++			                [id](const Finger& f) { return f.id == id; }))
++			{
++				++it;
++				continue;
++			}
++			pushFinger(SDL_EVENT_FINGER_UP, id, it->second);
++			it = s_down.erase(it);
++		}
++		for (const auto& f : fingers)
++		{
++			const bool isNew = s_down.insert_or_assign(f.id, f.pos).second;
++			pushFinger(isNew ? SDL_EVENT_FINGER_DOWN : SDL_EVENT_FINGER_MOTION, f.id, f.pos);
++		}
++	}
++
++	/* On a thread of the framework. */
++	int onFrame(Device, const Contact* contacts, int count, double, int)
++	{
++		std::vector<Finger> fingers;
++		for (int i = 0; i < count; i++)
++		{
++			const auto& c = contacts[i];
++			if ((c.state == kStateMakeTouch) || (c.state == kStateTouching))
++				fingers.push_back({ static_cast<SDL_FingerID>(c.path),
++				                    { std::clamp(c.x, 0.0f, 1.0f),
++				                      std::clamp(1.0f - c.y, 0.0f, 1.0f) } });
++		}
++		dispatch_async(dispatch_get_main_queue(), ^{
++			if (s_windowID != 0)
++				handleFrame(fingers);
++		});
++		return 0;
++	}
++
++	/* The devices are looked up on every start, so that one that was connected later, or was lost
++	 * while the Mac slept, works after the next focus change. */
++	void listen(bool enable)
++	{
++		/* Kept after a stop: the framework may still be in a callback. */
++		static NSArray* devices = nil;
++		if (enable)
++			devices = CFBridgingRelease(s_mt.createList());
++		for (id device in devices)
++		{
++			const auto dev = (__bridge Device)device;
++			int w = 0;
++			int h = 0;
++			/* A Magic Mouse is a multitouch device too, but higher than wide. */
++			if ((s_mt.getSize(dev, &w, &h) != 0) || (w <= h))
++				continue;
++			if (enable)
++			{
++				s_mt.addCallback(dev, onFrame);
++				s_mt.start(dev, 0);
++			}
++			else
++			{
++				s_mt.removeCallback(dev, onFrame);
++				s_mt.stop(dev);
++			}
++		}
++	}
++
++	/* Mission Control and the swipes between spaces do not work while an app hides the Dock and
++	 * turns process switching off. */
++	void blockSystemGestures(bool block)
++	{
++		NSApplicationPresentationOptions options = NSApplicationPresentationDefault;
++		if (block)
++			options = NSApplicationPresentationFullScreen | NSApplicationPresentationHideDock |
++			          NSApplicationPresentationHideMenuBar |
++			          NSApplicationPresentationDisableProcessSwitching;
++		else if (NSApp.currentSystemPresentationOptions & NSApplicationPresentationFullScreen)
++			options = NSApplicationPresentationFullScreen | NSApplicationPresentationAutoHideDock |
++			          NSApplicationPresentationAutoHideMenuBar;
++		@try
++		{
++			NSApp.presentationOptions = options;
++		}
++		@catch (NSException* e)
++		{
++			WLog_WARN(TAG, "setting the presentation options failed: %s", e.reason.UTF8String);
++		}
++	}
++
++	void SDLCALL rawMotion(void*, Uint64, SDL_Window* window, SDL_MouseID, float* x, float* y)
++	{
++		constexpr NSEventMask motion = NSEventMaskMouseMoved | NSEventMaskLeftMouseDragged |
++		                               NSEventMaskRightMouseDragged | NSEventMaskOtherMouseDragged;
++		NSEvent* ev = NSApp.currentEvent;
++		if (!ev || !(NSEventMaskFromType(ev.type) & motion))
++			return;
++
++		/* The server makes its own motion of the fingers it gets. */
++		if (!s_down.empty() && (ev.subtype == NSEventSubtypeTouch))
++		{
++			*x = 0.0f;
++			*y = 0.0f;
++			return;
++		}
++
++		const auto cg = ev.CGEvent;
++		const auto dx = CGEventGetDoubleValueField(cg, kCGEventUnacceleratedPointerMovementX);
++		const auto dy = CGEventGetDoubleValueField(cg, kCGEventUnacceleratedPointerMovementY);
++		/* Events other programs make do not have them. */
++		if ((dx == 0.0) && (dy == 0.0))
++			return;
++		/* The motion is scaled to pixels later: one step of the mouse is one pixel. */
++		const float density = SDL_GetWindowPixelDensity(window);
++		*x = static_cast<float>(dx) / ((density > 0.0f) ? density : 1.0f);
++		*y = static_cast<float>(dy) / ((density > 0.0f) ? density : 1.0f);
++	}
++
++	/* Drops the scrolling macOS makes of forwarded fingers, with its momentum after they lifted. */
++	bool SDLCALL filterWheel(void*, SDL_Event* event)
++	{
++		static bool forwarded = false;
++		if (event->type != SDL_EVENT_MOUSE_WHEEL)
++			return true;
++		NSEvent* ev = NSApp.currentEvent;
++		if (!ev || (ev.type != NSEventTypeScrollWheel))
++			return true;
++		if (ev.phase & (NSEventPhaseMayBegin | NSEventPhaseBegan))
++			forwarded = !s_down.empty();
++		const bool gesture = (ev.phase | ev.momentumPhase) != NSEventPhaseNone;
++		return !gesture || !(forwarded || !s_down.empty());
++	}
++} // namespace
++
++void sdl::mac::useRawMouseMotion()
++{
++	SDL_SetRelativeMouseTransform(rawMotion, nullptr);
++}
++
++bool sdl::mac::forwardTouchpad(bool raw)
++{
++	void* lib = dlopen(
++	    "/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport", RTLD_LAZY);
++	if (!lib)
++		return false;
++	const auto load = [lib](auto& fn, const char* name)
++	{
++		fn = reinterpret_cast<std::remove_reference_t<decltype(fn)>>(dlsym(lib, name));
++		return fn != nullptr;
++	};
++	if (!load(s_mt.createList, "MTDeviceCreateList") ||
++	    !load(s_mt.getSize, "MTDeviceGetSensorSurfaceDimensions") ||
++	    !load(s_mt.addCallback, "MTRegisterContactFrameCallback") ||
++	    !load(s_mt.removeCallback, "MTUnregisterContactFrameCallback") ||
++	    !load(s_mt.start, "MTDeviceStart") || !load(s_mt.stop, "MTDeviceStop"))
++		return false;
++
++	s_enabled = true;
++	s_raw = raw;
++	SDL_SetEventFilter(filterWheel, nullptr);
++	return true;
++}
++
++void sdl::mac::updateTouchpad()
++{
++	if (!s_enabled)
++		return;
++
++	SDL_Window* window = SDL_GetKeyboardFocus();
++	const auto flags = window ? SDL_GetWindowFlags(window) : 0;
++	const bool captured = (flags & SDL_WINDOW_KEYBOARD_GRABBED) != 0;
++	/* SDL sets its flag before macOS is done, and the options are refused until then. */
++	const bool fullscreen =
++	    captured && (flags & SDL_WINDOW_FULLSCREEN) &&
++	    (s_fullscreen ||
++	     (NSApp.currentSystemPresentationOptions & NSApplicationPresentationFullScreen));
++	const SDL_WindowID id = (fullscreen || (captured && s_raw)) ? SDL_GetWindowID(window) : 0;
++
++	if (id != s_windowID)
++	{
++		handleFrame({});
++		if ((id == 0) != (s_windowID == 0))
++			listen(id != 0);
++		s_windowID = id;
++	}
++	if (fullscreen != s_fullscreen)
++	{
++		s_fullscreen = fullscreen;
++		blockSystemGestures(fullscreen);
++		WLog_DBG(TAG, "system gestures %s", fullscreen ? "blocked" : "allowed");
++	}
 +}
 diff --git a/client/SDL/SDL3/sdl_mac_menu.mm b/client/SDL/SDL3/sdl_mac_menu.mm
 new file mode 100644

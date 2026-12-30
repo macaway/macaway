@@ -238,7 +238,7 @@
         exec ${sdl-freerdp}/bin/sdl-freerdp /v:"$PWD/vsock-rdp.sock" /u:dummy /d:dummy /p:dummy /sec:rdp \
           /dynamic-resolution /w:1280 /h:800 /audio-mode:redirect +sdl-allow-screensaver \
           +auto-reconnect /auto-reconnect-max-retries:1000 /timeout:1000 \
-          /hotkey-mod:rwin+rshift /log-level:warn "$@"
+          /hotkey-mod:rwin+rshift +sdl-touchpad-gestures /log-level:warn "$@"
       '';
 
       shell = pkgs.mkShell {
