@@ -493,7 +493,7 @@ on_rdpsnd_activated(RdpsndServerContext *context)
                                    1000 * (size_t)audio_out->bytes_per_frame;
 
     if (context->SelectFormat(context, format) != CHANNEL_RC_OK ||
-        context->SetVolume(context, 0x7FFF, 0x7FFF) != CHANNEL_RC_OK)
+        context->SetVolume(context, 0xFFFF, 0xFFFF) != CHANNEL_RC_OK)
         g_warning("cannot select the playback format");
 
     g_message("playback %d ms/packet (%d frames, %.0f packets/s)%s", latency_ms,
