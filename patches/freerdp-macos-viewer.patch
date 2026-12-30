@@ -1,3 +1,48 @@
+diff --git a/channels/rdpsnd/client/mac/rdpsnd_mac.m b/channels/rdpsnd/client/mac/rdpsnd_mac.m
+index 91b28dcc7..6e57616a3 100644
+--- a/channels/rdpsnd/client/mac/rdpsnd_mac.m
++++ b/channels/rdpsnd/client/mac/rdpsnd_mac.m
+@@ -50,6 +50,7 @@
+ 	AVAudioEngine *engine;
+ 	AVAudioPlayerNode *player;
+ 	UINT64 diff;
++	UINT64 reopened; /* when Play last tried to open the device again */
+ } rdpsndMacPlugin;
+ 
+ static BOOL rdpsnd_mac_set_format(rdpsndDevicePlugin *device, const AUDIO_FORMAT *format,
+@@ -350,7 +351,22 @@ static UINT rdpsnd_mac_play(rdpsndDevicePlugin *device, const BYTE *data, size_t
+ 		UINT64 start = GetTickCount64();
+ 
+ 		if (!mac->isOpen)
+-			return 0;
++		{
++			/* The output failed below, for example while the Mac woke up */
++			if (start - mac->reopened < 1000)
++				return 0;
++			mac->reopened = start;
++			@try
++			{
++				if (!rdpsnd_mac_open(device, &mac->format, mac->latency))
++					return 0;
++			}
++			@catch (NSException *e)
++			{
++				device->Close(device);
++				return 0;
++			}
++		}
+ 
+ 		step = 2 * mac->format.nChannels;
+ 
+@@ -407,7 +423,7 @@ static UINT rdpsnd_mac_play(rdpsndDevicePlugin *device, const BYTE *data, size_t
+ 		}
+ 		@catch (NSException *e)
+ 		{
+-			WLog_ERR(TAG, "audio output failed, dropping sound until the device is closed: %s",
++			WLog_ERR(TAG, "audio output failed, trying again in a second: %s",
+ 			         [e.reason UTF8String]);
+ 			mac->device.Close(&mac->device);
+ 		}
 diff --git a/client/SDL/SDL3/CMakeLists.txt b/client/SDL/SDL3/CMakeLists.txt
 index 56af58fd0..0a9f7c356 100644
 --- a/client/SDL/SDL3/CMakeLists.txt
@@ -44,6 +89,51 @@ index 54f6a0524..d75094f95 100644
  		ww->Inhibit = [](WwDisplayClientContext*, UINT32 flags)
  		{ sdl_win32_power_inhibit(flags); };
  		/* Starts watching the lock state while the user is at the session. */
+diff --git a/client/SDL/SDL3/sdl_clip.cpp b/client/SDL/SDL3/sdl_clip.cpp
+index 112d31347..20abb3d5e 100644
+--- a/client/SDL/SDL3/sdl_clip.cpp
++++ b/client/SDL/SDL3/sdl_clip.cpp
+@@ -330,6 +330,7 @@ bool sdlClip::handleEvent(const SDL_ClipboardEvent& ev)
+ 	const char** mime_types = ev.mime_types;
+ 	size_t nformats = WINPR_ASSERTING_INT_CAST(size_t, ev.num_mime_types);
+ 	bool connected = false;
++	bool old_offer = false;
+ 	{
+ 		std::scoped_lock lock(_lock);
+ 		connected = (_ctx != nullptr);
+@@ -340,7 +341,10 @@ bool sdlClip::handleEvent(const SDL_ClipboardEvent& ev)
+ 		{
+ 			current.reset(SDL_GetClipboardMimeTypes(&nformats));
+ 			mime_types = const_cast<const char**>(current.get());
+-			if (!mime_types)
++			/* After a reconnect the clipboard can still hold what the server offered before.
++			 * It needs an announcement too, but there is nothing local to announce. */
++			old_offer = ownsClipboard();
++			if (!mime_types || old_offer)
+ 				nformats = 0;
+ 		}
+ 	}
+@@ -389,7 +393,7 @@ bool sdlClip::handleEvent(const SDL_ClipboardEvent& ev)
+ 	 * list. Announcing it would replace the fresh server clipboard with the stale local one
+ 	 * (and the server would then ask us for data we no longer own). A genuine local change
+ 	 * cancels our data before its update is queued. */
+-	if (ownsClipboard())
++	if (!old_offer && ownsClipboard())
+ 	{
+ 		WLog_Print(_log, WLOG_DEBUG, "ignoring stale local clipboard update");
+ 		return true;
+@@ -1330,9 +1334,8 @@ const void* sdlClip::ClipDataCb(void* userdata, const char* mime_type, size_t* s
+ 	{
+ 		HANDLE hdl[2] = { freerdp_abort_event(clip->_sdl->context()), clip->_event };
+ 
+-		const UINT32 timeout =
+-		    freerdp_settings_get_uint32(clip->_sdl->context()->settings, FreeRDP_TcpAckTimeout);
+-		DWORD status = WaitForMultipleObjects(ARRAYSIZE(hdl), hdl, FALSE, timeout);
++		/* Not the TCP timeout: a large image takes longer than a lost connection may */
++		DWORD status = WaitForMultipleObjects(ARRAYSIZE(hdl), hdl, FALSE, 10000);
+ 
+ 		if (status != WAIT_OBJECT_0 + 1)
+ 		{
 diff --git a/client/SDL/SDL3/sdl_context.cpp b/client/SDL/SDL3/sdl_context.cpp
 index 5587feff8..0aa67b404 100644
 --- a/client/SDL/SDL3/sdl_context.cpp
