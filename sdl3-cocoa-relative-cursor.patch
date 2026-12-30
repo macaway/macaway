@@ -1,0 +1,20 @@
+Cocoa: show the cursor in relative mode with SDL_HINT_MOUSE_RELATIVE_CURSOR_VISIBLE
+
+Like on Windows and Wayland. The viewer moves the cursor to the guest's pointer.
+
+--- a/src/video/cocoa/SDL_cocoamouse.m
++++ b/src/video/cocoa/SDL_cocoamouse.m
+@@ -392,3 +392,5 @@
+     if (enabled) {
+-        [NSCursor hide];
++        if (SDL_GetMouse()->relative_mode_hide_cursor) {
++            [NSCursor hide];
++        }
+     } else {
+--- a/src/video/cocoa/SDL_cocoawindow.m
++++ b/src/video/cocoa/SDL_cocoawindow.m
+@@ -784,3 +784,3 @@
+ 
+-    if (mouse->cursor_visible && mouse->cur_cursor && !mouse->relative_mode) {
++    if (mouse->cursor_visible && mouse->cur_cursor && !(mouse->relative_mode && mouse->relative_mode_hide_cursor)) {
+         SDL_CursorData *cdata = mouse->cur_cursor->internal;
