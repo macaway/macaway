@@ -45,7 +45,7 @@ index 54f6a05..d75094f 100644
  		{ sdl_win32_power_inhibit(flags); };
  		/* Starts watching the lock state while the user is at the session. */
 diff --git a/client/SDL/SDL3/sdl_context.cpp b/client/SDL/SDL3/sdl_context.cpp
-index 5587fef..5df9aec 100644
+index 5587fef..412ac52 100644
 --- a/client/SDL/SDL3/sdl_context.cpp
 +++ b/client/SDL/SDL3/sdl_context.cpp
 @@ -46,9 +46,11 @@
@@ -114,7 +114,7 @@ index 5587fef..5df9aec 100644
  #if defined(_WIN32)
  	if (sdl::win32::touchpad::moveCursor(window, spos.x, spos.y))
  		return true;
-@@ -1726,7 +1738,18 @@ bool SdlContext::moveMouseTo(const SDL_FPoint& pos)
+@@ -1726,7 +1738,15 @@ bool SdlContext::moveMouseTo(const SDL_FPoint& pos)
  	/* In relative mode the warp only sets where SDL puts the cursor on release. */
  	SDL_WarpMouseInWindow(window, spos.x, spos.y);
  	/* In relative mode the cursor is only for show: held where the server's pointer is. */
@@ -123,18 +123,15 @@ index 5587fef..5df9aec 100644
 +	{
 +		int x = 0;
 +		int y = 0;
-+		/* On the edge of the screen the cursor brings up the Dock, even when the app hides it. */
-+		const float inset = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) ? 2.0f : 0.0f;
 +		if (!drawsCursor() && SDL_GetWindowPosition(window, &x, &y))
-+			std::ignore = SDL_WarpMouseGlobal(
-+			    static_cast<float>(x) + std::min(std::max(spos.x, inset), static_cast<float>(w - 1) - inset),
-+			    static_cast<float>(y) + std::min(std::max(spos.y, inset), static_cast<float>(h - 1) - inset));
++			std::ignore = SDL_WarpMouseGlobal(static_cast<float>(x) + spos.x,
++			                                  static_cast<float>(y) + spos.y);
 +	}
 +	else if (grabMouse())
  	{
  		const SDL_Rect r{ static_cast<int>(spos.x), static_cast<int>(spos.y), 1, 1 };
  		std::ignore = SDL_SetWindowMouseRect(window, &r);
-@@ -2211,8 +2234,9 @@ std::vector<SdlInputWindow> SdlContext::inputWindows(SDL_WindowID id, const SDL_
+@@ -2211,8 +2231,9 @@ std::vector<SdlInputWindow> SdlContext::inputWindows(SDL_WindowID id, const SDL_
  			continue;
  
  		auto input = inputWindowGeometry(window.window(), window.renderer());
@@ -146,7 +143,7 @@ index 5587fef..5df9aec 100644
  		if ((window.renderer() || window.hasPresenter()) && useLocalScale())
  			input.scale = _localScale;
  		/* Without /multimon or /sdl-windows the single window is the only 'monitor': it shows the
-@@ -2238,7 +2262,11 @@ SDL_FPoint SdlContext::pixelToScreen(SDL_WindowID id, const SDL_FPoint& pos)
+@@ -2238,7 +2259,11 @@ SDL_FPoint SdlContext::pixelToScreen(SDL_WindowID id, const SDL_FPoint& pos)
  	}
  
  	if (w->hasPresenter())
@@ -159,7 +156,7 @@ index 5587fef..5df9aec 100644
  
  	/* Ignore errors here, sometimes SDL has no renderer */
  	auto renderer = w->renderer();
-@@ -2555,7 +2583,7 @@ bool SdlContext::usesRenderThread() const
+@@ -2555,7 +2580,7 @@ bool SdlContext::usesRenderThread() const
  
  void SdlContext::requestRedraw()
  {
@@ -168,7 +165,7 @@ index 5587fef..5df9aec 100644
  	_renderRedraw = true;
  	if (_renderWake)
  		(void)SetEvent(_renderWake);
-@@ -2564,7 +2592,7 @@ void SdlContext::requestRedraw()
+@@ -2564,7 +2589,7 @@ void SdlContext::requestRedraw()
  
  void SdlContext::startRenderThread()
  {
@@ -177,7 +174,7 @@ index 5587fef..5df9aec 100644
  	if (_renderThread.joinable() || _windows.empty())
  		return;
  	for (const auto& window : _windows)
-@@ -2592,7 +2620,7 @@ void SdlContext::startRenderThread()
+@@ -2592,7 +2617,7 @@ void SdlContext::startRenderThread()
  
  void SdlContext::stopRenderThread()
  {
@@ -186,7 +183,7 @@ index 5587fef..5df9aec 100644
  	if (!_renderThread.joinable())
  		return;
  	/* Updates queued from here on go to the SDL thread again, which may draw
-@@ -2606,7 +2634,7 @@ void SdlContext::stopRenderThread()
+@@ -2606,7 +2631,7 @@ void SdlContext::stopRenderThread()
  
  void SdlContext::renderThreadMain()
  {
@@ -195,7 +192,7 @@ index 5587fef..5df9aec 100644
  	std::vector<HANDLE> handles;
  	std::vector<SdlWindow*> waiting;
  	/* Uploads happened whose superseded gfxredir buffers are not acked yet,
-@@ -3056,10 +3084,13 @@ void SdlContext::gfxRedirDropPool(UINT64 poolId)
+@@ -3056,10 +3081,13 @@ void SdlContext::gfxRedirDropPool(UINT64 poolId)
  void SdlContext::vailOpen(WwDisplayClientContext* ww)
  {
  	WINPR_ASSERT(ww);
@@ -211,7 +208,7 @@ index 5587fef..5df9aec 100644
  
  	ww->custom = this;
  	ww->VailTarget = [](WwDisplayClientContext* context, UINT16 monitor, UINT32 generation,
-@@ -3096,13 +3127,20 @@ void SdlContext::vailOpen(WwDisplayClientContext* ww)
+@@ -3096,13 +3124,20 @@ void SdlContext::vailOpen(WwDisplayClientContext* ww)
  void SdlContext::cursorOpen(WwDisplayClientContext* ww)
  {
  	WINPR_ASSERT(ww);
@@ -234,7 +231,7 @@ index 5587fef..5df9aec 100644
  		return;
  	}
  
-@@ -3129,7 +3167,7 @@ bool SdlContext::setDrawCursor(bool on)
+@@ -3129,7 +3164,7 @@ bool SdlContext::setDrawCursor(bool on)
  {
  	if (on == _drawCursor)
  		return true;
@@ -243,7 +240,7 @@ index 5587fef..5df9aec 100644
  	if (!on)
  		setDrawnCursorImage(nullptr, {});
  	_drawCursor = on;
-@@ -3183,7 +3221,7 @@ void SdlContext::cursorPosition(UINT16 monitor, INT32 x, INT32 y, UINT32 flags)
+@@ -3183,7 +3218,7 @@ void SdlContext::cursorPosition(UINT16 monitor, INT32 x, INT32 y, UINT32 flags)
  
  void SdlContext::wakeRenderThread()
  {
@@ -252,7 +249,7 @@ index 5587fef..5df9aec 100644
  	if (_renderWake)
  		(void)SetEvent(_renderWake);
  #endif
-@@ -3677,7 +3715,7 @@ int64_t SdlContext::monitorId(uint32_t index) const
+@@ -3677,7 +3712,7 @@ int64_t SdlContext::monitorId(uint32_t index) const
  
  bool SdlContext::pushUpdate(std::vector<SDL_Rect>&& rects)
  {
@@ -261,7 +258,7 @@ index 5587fef..5df9aec 100644
  	/* The render thread takes it from here; no event for the SDL thread. */
  	if (_renderActive)
  	{
-@@ -3874,7 +3912,7 @@ void SdlContext::hideNotification(Uint32 serial)
+@@ -3874,7 +3909,7 @@ void SdlContext::hideNotification(Uint32 serial)
  
  void SdlContext::notifyUploadPath(int path)
  {
@@ -270,7 +267,7 @@ index 5587fef..5df9aec 100644
  	/* Every window reports its own change; tell the user once. */
  	if (path == _uploadPath)
  		return;
-@@ -3894,7 +3932,7 @@ void SdlContext::notifyUploadPath(int path)
+@@ -3894,7 +3929,7 @@ void SdlContext::notifyUploadPath(int path)
  			text = "GPU sharing over VAIL,\ncopied from the other GPU through system memory";
  			break;
  		case Path::host:
@@ -365,7 +362,7 @@ index b043bb4..7d162e2 100644
  	/* When each window last moved, in SDL ticks. */
  	std::map<SDL_WindowID, Uint64> _moved;
 diff --git a/client/SDL/SDL3/sdl_freerdp.cpp b/client/SDL/SDL3/sdl_freerdp.cpp
-index 49cc682..ea6f8fc 100644
+index 49cc682..436d86e 100644
 --- a/client/SDL/SDL3/sdl_freerdp.cpp
 +++ b/client/SDL/SDL3/sdl_freerdp.cpp
 @@ -79,6 +79,9 @@
@@ -388,6 +385,21 @@ index 49cc682..ea6f8fc 100644
  
  				switch (windowEvent.type)
  				{
+@@ -788,10 +794,10 @@ int main(int argc, char* argv[])
+ 	if (!SDL_SetHint(SDL_HINT_MOUSE_DPI_SCALE_CURSORS, "1"))
+ 		return -1;
+ #endif
+-	/* /f enters fullscreen with SDL_SetWindowFullscreen, and SDL's "auto" then hides the macOS menu
+-	 * bar for good: no menu, no title bar, no way out. Fails if the environment variable is set,
+-	 * which then wins, so the result is ignored. */
+-	std::ignore = SDL_SetHint(SDL_HINT_VIDEO_MAC_FULLSCREEN_MENU_VISIBILITY, "1");
++	/* In macOS' own fullscreen mode, the Dock comes up at the edge of the screen even when the app
++	 * hides it. */
++	if (!SDL_SetHint(SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, "0"))
++		return -1;
+ 
+ #if SDL_VERSION_ATLEAST(3, 5, 0)
+ 	if (freerdp_settings_get_bool(settings, FreeRDP_RemoteApplicationMode) &&
 @@ -799,6 +805,13 @@ int main(int argc, char* argv[])
  		return -1;
  #endif
@@ -516,10 +528,10 @@ index 0000000..2c686e3
 +} // namespace sdl::mac
 diff --git a/client/SDL/SDL3/sdl_mac_input.mm b/client/SDL/SDL3/sdl_mac_input.mm
 new file mode 100644
-index 0000000..f6d092f
+index 0000000..bc77248
 --- /dev/null
 +++ b/client/SDL/SDL3/sdl_mac_input.mm
-@@ -0,0 +1,359 @@
+@@ -0,0 +1,349 @@
 +/**
 + * FreeRDP: A Remote Desktop Protocol Implementation
 + * Raw mouse and trackpad input on macOS
@@ -694,24 +706,24 @@ index 0000000..f6d092f
 +
 +	/* Mission Control and the swipes between spaces do not work while an app hides the Dock and
 +	 * turns process switching off. */
-+	void blockSystemGestures(bool block)
++	void setPresentation(SDL_Window* window, bool fullscreen, bool captured)
 +	{
 +		NSApplicationPresentationOptions options = NSApplicationPresentationDefault;
-+		if (block)
-+			options = NSApplicationPresentationFullScreen | NSApplicationPresentationHideDock |
-+			          NSApplicationPresentationHideMenuBar |
++		if (fullscreen && captured)
++			options = NSApplicationPresentationHideDock | NSApplicationPresentationHideMenuBar |
 +			          NSApplicationPresentationDisableProcessSwitching;
-+		else if (NSApp.currentSystemPresentationOptions & NSApplicationPresentationFullScreen)
-+			options = NSApplicationPresentationFullScreen | NSApplicationPresentationAutoHideDock |
-+			          NSApplicationPresentationAutoHideMenuBar;
-+		@try
++		else if (fullscreen)
 +		{
++			options =
++			    NSApplicationPresentationAutoHideDock | NSApplicationPresentationAutoHideMenuBar;
++			/* SDL keeps the window above the Dock and the menu bar. */
++			NSWindow* win = (__bridge NSWindow*)SDL_GetPointerProperty(
++			    SDL_GetWindowProperties(window), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, nullptr);
++			if (win.level != NSNormalWindowLevel)
++				win.level = NSNormalWindowLevel;
++		}
++		if (NSApp.presentationOptions != options)
 +			NSApp.presentationOptions = options;
-+		}
-+		@catch (NSException* e)
-+		{
-+			WLog_WARN(TAG, "setting the presentation options failed: %s", e.reason.UTF8String);
-+		}
 +	}
 +
 +	void SDLCALL rawMotion(void*, Uint64, SDL_Window* window, SDL_MouseID, float* x, float* y)
@@ -856,12 +868,8 @@ index 0000000..f6d092f
 +	SDL_Window* window = SDL_GetKeyboardFocus();
 +	const auto flags = window ? SDL_GetWindowFlags(window) : 0;
 +	const bool captured = (flags & SDL_WINDOW_KEYBOARD_GRABBED) != 0;
-+	/* SDL sets its flag before macOS is done, and the options are refused until then. */
-+	const bool fullscreen =
-+	    captured && (flags & SDL_WINDOW_FULLSCREEN) &&
-+	    (s_fullscreen ||
-+	     (NSApp.currentSystemPresentationOptions & NSApplicationPresentationFullScreen));
-+	const SDL_WindowID id = (fullscreen || (captured && s_raw)) ? SDL_GetWindowID(window) : 0;
++	const bool fullscreen = (flags & SDL_WINDOW_FULLSCREEN) != 0;
++	const SDL_WindowID id = (captured && (fullscreen || s_raw)) ? SDL_GetWindowID(window) : 0;
 +
 +	if (id != s_windowID)
 +	{
@@ -870,14 +878,8 @@ index 0000000..f6d092f
 +			listen(id != 0);
 +		s_windowID = id;
 +	}
-+	/* Cocoa sets its own options again when it activates the app. */
-+	if ((fullscreen != s_fullscreen) ||
-+	    (fullscreen && !(NSApp.presentationOptions & NSApplicationPresentationHideMenuBar)))
-+	{
-+		s_fullscreen = fullscreen;
-+		blockSystemGestures(fullscreen);
-+		WLog_DBG(TAG, "system gestures %s", fullscreen ? "blocked" : "allowed");
-+	}
++	s_fullscreen = fullscreen && captured;
++	setPresentation(window, fullscreen, captured);
 +}
 diff --git a/client/SDL/SDL3/sdl_mac_menu.mm b/client/SDL/SDL3/sdl_mac_menu.mm
 new file mode 100644

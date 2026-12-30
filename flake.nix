@@ -225,7 +225,10 @@
       # SDL can only turn off the system's shortcuts (Command+Tab, Mission Control)
       # with a private function, which this define allows.
       sdl3 = darwin.sdl3.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [ ./sdl3-cocoa-relative-cursor.patch ];
+        patches = (old.patches or [ ]) ++ [
+          ./sdl3-cocoa-relative-cursor.patch
+          ./sdl3-cocoa-fullscreen-notch.patch
+        ];
         env = (old.env or { }) // {
           NIX_CFLAGS_COMPILE = "-DSDL_MAC_NO_SANDBOX";
         };

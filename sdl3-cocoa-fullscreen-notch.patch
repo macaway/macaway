@@ -1,0 +1,88 @@
+Cocoa: without fullscreen Spaces, keep fullscreen windows below the notch
+
+The strip beside the notch is black, like in a Space.
+
+diff --git a/src/video/cocoa/SDL_cocoawindow.h b/src/video/cocoa/SDL_cocoawindow.h
+index b2695be..5af5c23 100644
+--- a/src/video/cocoa/SDL_cocoawindow.h
++++ b/src/video/cocoa/SDL_cocoawindow.h
+@@ -146,6 +146,7 @@ typedef enum
+ @property(nonatomic) BOOL in_blocking_transition;
+ @property(nonatomic) BOOL fullscreen_space_requested;
+ @property(nonatomic) BOOL was_zoomed;
++@property(nonatomic) NSWindow *notch_window;
+ @property(nonatomic) NSInteger window_number;
+ @property(nonatomic) NSInteger flash_request;
+ @property(nonatomic) SDL3Cocoa_WindowListener *listener;
+diff --git a/src/video/cocoa/SDL_cocoawindow.m b/src/video/cocoa/SDL_cocoawindow.m
+index e0f6358..7cdd8e3 100644
+--- a/src/video/cocoa/SDL_cocoawindow.m
++++ b/src/video/cocoa/SDL_cocoawindow.m
+@@ -3004,12 +3004,24 @@ void Cocoa_SetWindowAlwaysOnTop(SDL_VideoDevice *_this, SDL_Window *window, bool
+     }
+ }
+ 
++static void CloseNotchWindow(SDL_CocoaWindowData *data)
++{
++    if (data.notch_window) {
++        [data.nswindow removeChildWindow:data.notch_window];
++        [data.notch_window close];
++        data.notch_window = nil;
++    }
++}
++
+ SDL_FullscreenResult Cocoa_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Window *window, SDL_VideoDisplay *display, SDL_FullscreenOp fullscreen)
+ {
+     @autoreleasepool {
+         SDL_CocoaWindowData *data = (__bridge SDL_CocoaWindowData *)window->internal;
+         NSWindow *nswindow = data.nswindow;
+         NSRect rect;
++        NSRect notch = NSZeroRect;
++
++        CloseNotchWindow(data);
+ 
+         // This is a synchronous operation, so always clear the pending flags.
+         [data.listener clearPendingWindowOperation:PENDING_OPERATION_ENTER_FULLSCREEN | PENDING_OPERATION_LEAVE_FULLSCREEN];
+@@ -3044,6 +3056,16 @@ SDL_FullscreenResult Cocoa_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Windo
+                 }
+             }
+ 
++            // Like in a fullscreen Space, the window starts below the notch.
++            if (@available(macOS 12.0, *)) {
++                for (NSScreen *screen in [NSScreen screens]) {
++                    if (NSEqualRects([screen frame], rect)) {
++                        NSDivideRect(rect, &notch, &rect, screen.safeAreaInsets.top, NSMaxYEdge);
++                        break;
++                    }
++                }
++            }
++
+             [nswindow setStyleMask:NSWindowStyleMaskBorderless];
+         } else {
+             NSRect frameRect;
+@@ -3112,6 +3134,17 @@ SDL_FullscreenResult Cocoa_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Windo
+             [data.listener resumeVisibleObservation];
+         }
+ 
++        if (!NSIsEmptyRect(notch)) {
++            NSWindow *black = [[NSWindow alloc] initWithContentRect:notch
++                                                          styleMask:NSWindowStyleMaskBorderless
++                                                            backing:NSBackingStoreBuffered
++                                                              defer:NO];
++            black.releasedWhenClosed = NO;
++            black.backgroundColor = [NSColor blackColor];
++            [nswindow addChildWindow:black ordered:NSWindowBelow];
++            data.notch_window = black;
++        }
++
+         // Update the safe area insets
+         // The view never seems to reflect the safe area, so we'll use the screen instead
+         if (@available(macOS 12.0, *)) {
+@@ -3271,6 +3304,7 @@ void Cocoa_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
+             if ([data.listener isInFullscreenSpace]) {
+                 [NSMenu setMenuBarVisible:YES];
+             }
++            CloseNotchWindow(data);
+             [data.listener close];
+             data.listener = nil;
+ 
