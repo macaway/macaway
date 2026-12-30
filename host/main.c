@@ -24,6 +24,8 @@
 #include "venus_hw.h"
 #include "wk_pool.h"
 #ifdef __APPLE__
+#include <mach/mach.h>
+#include <pthread/qos.h>
 #include "wk_surface.h"
 #endif
 #include "proto/wulkan_proto.h"
@@ -185,9 +187,20 @@ blob_create(struct vkr_context *vkr, struct work *work)
             &reply);
 }
 
+/* A busy Mac must not slow the guest's rendering down. macOS starts each thread at the default
+ * priority, and raises it only in a process with a role. */
+static void
+raise_thread(void)
+{
+#ifdef __APPLE__
+   pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
+#endif
+}
+
 static void *
 context_thread(void *arg)
 {
+   raise_thread();
    struct context *ctx = arg;
    struct vkr_context *vkr = NULL;
 
@@ -413,6 +426,13 @@ main(int argc, char **argv)
       return 2;
    }
    signal(SIGPIPE, SIG_IGN);
+
+#ifdef __APPLE__
+   task_category_policy_data_t role = { .role = TASK_DEFAULT_APPLICATION };
+   task_policy_set(mach_task_self(), TASK_CATEGORY_POLICY, (task_policy_t)&role,
+                   TASK_CATEGORY_POLICY_COUNT);
+#endif
+   raise_thread();
 
    static const struct vkr_renderer_callbacks callbacks = { log_line, retire_fence };
    if (!vkr_renderer_init(VKR_RENDERER_THREAD_SYNC | VKR_RENDERER_ASYNC_FENCE_CB, &callbacks))

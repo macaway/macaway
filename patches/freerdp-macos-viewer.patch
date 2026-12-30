@@ -45,10 +45,20 @@ index 54f6a0524..d75094f95 100644
  		{ sdl_win32_power_inhibit(flags); };
  		/* Starts watching the lock state while the user is at the session. */
 diff --git a/client/SDL/SDL3/sdl_context.cpp b/client/SDL/SDL3/sdl_context.cpp
-index 5587feff8..412ac525d 100644
+index 5587feff8..0aa67b404 100644
 --- a/client/SDL/SDL3/sdl_context.cpp
 +++ b/client/SDL/SDL3/sdl_context.cpp
-@@ -46,9 +46,11 @@
+@@ -21,6 +21,9 @@
+ #include <array>
+ #include <cmath>
+ #include <cfloat>
++#if defined(__APPLE__)
++#include <pthread/qos.h>
++#endif
+ 
+ #include "sdl_context.hpp"
+ #include "sdl_config.hpp"
+@@ -46,9 +49,11 @@
  #include <freerdp/gdi/gdi.h>
  #include <freerdp/client/monitor.h>
  
@@ -61,7 +71,7 @@ index 5587feff8..412ac525d 100644
  #include "sdl_win32_vail.hpp"
  #endif
  
-@@ -121,8 +123,8 @@ SdlContext::SdlContext(rdpContext* context)
+@@ -121,8 +126,8 @@ SdlContext::SdlContext(rdpContext* context)
  	                  nullptr, -1, nullptr, "Disconnect and exit after this many seconds" });
  	_args.push_back({ sdl_presenter, COMMAND_LINE_VALUE_BOOL, nullptr, BoolValueFalse, nullptr, -1,
  	                  nullptr,
@@ -72,7 +82,7 @@ index 5587feff8..412ac525d 100644
  	_args.push_back({ sdl_zero_copy, COMMAND_LINE_VALUE_BOOL, nullptr, BoolValueFalse, nullptr, -1,
  	                  nullptr,
  	                  "Presenter copies gfxredir frames on the GPU with Direct3D 12 (Windows), "
-@@ -135,11 +137,12 @@ SdlContext::SdlContext(rdpContext* context)
+@@ -135,11 +140,12 @@ SdlContext::SdlContext(rdpContext* context)
  	                  nullptr, -1, nullptr,
  	                  "Offer HDR to the server while the monitor has HDR on (auto), always, and "
  	                  "tone map its frames to SDR while the monitor has HDR off (always) or in any "
@@ -87,7 +97,7 @@ index 5587feff8..412ac525d 100644
  	_args.push_back({ sdl_windows, COMMAND_LINE_VALUE_REQUIRED, "<count>", nullptr, nullptr, -1,
  	                  nullptr,
  	                  "Show the desktop as <count> monitors side by side, each in a window of "
-@@ -147,7 +150,7 @@ SdlContext::SdlContext(rdpContext* context)
+@@ -147,7 +153,7 @@ SdlContext::SdlContext(rdpContext* context)
  	_args.push_back({ sdl_touchpad_raw, COMMAND_LINE_VALUE_BOOL, nullptr, BoolValueFalse, nullptr,
  	                  -1, nullptr,
  	                  "Forward every touchpad contact as touch input, for the server to move "
@@ -96,7 +106,18 @@ index 5587feff8..412ac525d 100644
  	_args.push_back({ sdl_draw_cursor, COMMAND_LINE_VALUE_BOOL, nullptr, BoolValueFalse, nullptr,
  	                  -1, nullptr,
  	                  "Draw the remote cursor where the server's cursor plane is, instead of "
-@@ -1718,7 +1721,16 @@ bool SdlContext::moveMouseTo(const SDL_FPoint& pos)
+@@ -1150,6 +1156,10 @@ int SdlContext::sdl_client_thread_run(std::string& error_msg)
+  * after the connection ends. */
+ DWORD SdlContext::rdpThreadRun(SdlContext* sdl)
+ {
++#if defined(__APPLE__)
++	/* One class above the vCPUs of a local VM: busy ones must not delay a frame. */
++	(void)pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
++#endif
+ 	WINPR_ASSERT(sdl);
+ 
+ 	std::string error_msg;
+@@ -1718,7 +1728,16 @@ bool SdlContext::moveMouseTo(const SDL_FPoint& pos)
  		return true;
  
  	const auto id = SDL_GetWindowID(window);
@@ -114,7 +135,7 @@ index 5587feff8..412ac525d 100644
  #if defined(_WIN32)
  	if (sdl::win32::touchpad::moveCursor(window, spos.x, spos.y))
  		return true;
-@@ -1726,7 +1738,15 @@ bool SdlContext::moveMouseTo(const SDL_FPoint& pos)
+@@ -1726,7 +1745,15 @@ bool SdlContext::moveMouseTo(const SDL_FPoint& pos)
  	/* In relative mode the warp only sets where SDL puts the cursor on release. */
  	SDL_WarpMouseInWindow(window, spos.x, spos.y);
  	/* In relative mode the cursor is only for show: held where the server's pointer is. */
@@ -131,7 +152,7 @@ index 5587feff8..412ac525d 100644
  	{
  		const SDL_Rect r{ static_cast<int>(spos.x), static_cast<int>(spos.y), 1, 1 };
  		std::ignore = SDL_SetWindowMouseRect(window, &r);
-@@ -2211,8 +2231,9 @@ std::vector<SdlInputWindow> SdlContext::inputWindows(SDL_WindowID id, const SDL_
+@@ -2211,8 +2238,9 @@ std::vector<SdlInputWindow> SdlContext::inputWindows(SDL_WindowID id, const SDL_
  			continue;
  
  		auto input = inputWindowGeometry(window.window(), window.renderer());
@@ -143,7 +164,7 @@ index 5587feff8..412ac525d 100644
  		if ((window.renderer() || window.hasPresenter()) && useLocalScale())
  			input.scale = _localScale;
  		/* Without /multimon or /sdl-windows the single window is the only 'monitor': it shows the
-@@ -2238,7 +2259,11 @@ SDL_FPoint SdlContext::pixelToScreen(SDL_WindowID id, const SDL_FPoint& pos)
+@@ -2238,7 +2266,11 @@ SDL_FPoint SdlContext::pixelToScreen(SDL_WindowID id, const SDL_FPoint& pos)
  	}
  
  	if (w->hasPresenter())
@@ -156,7 +177,7 @@ index 5587feff8..412ac525d 100644
  
  	/* Ignore errors here, sometimes SDL has no renderer */
  	auto renderer = w->renderer();
-@@ -2555,7 +2580,7 @@ bool SdlContext::usesRenderThread() const
+@@ -2555,7 +2587,7 @@ bool SdlContext::usesRenderThread() const
  
  void SdlContext::requestRedraw()
  {
@@ -165,7 +186,7 @@ index 5587feff8..412ac525d 100644
  	_renderRedraw = true;
  	if (_renderWake)
  		(void)SetEvent(_renderWake);
-@@ -2564,7 +2589,7 @@ void SdlContext::requestRedraw()
+@@ -2564,7 +2596,7 @@ void SdlContext::requestRedraw()
  
  void SdlContext::startRenderThread()
  {
@@ -174,7 +195,7 @@ index 5587feff8..412ac525d 100644
  	if (_renderThread.joinable() || _windows.empty())
  		return;
  	for (const auto& window : _windows)
-@@ -2592,7 +2617,7 @@ void SdlContext::startRenderThread()
+@@ -2592,7 +2624,7 @@ void SdlContext::startRenderThread()
  
  void SdlContext::stopRenderThread()
  {
@@ -183,16 +204,20 @@ index 5587feff8..412ac525d 100644
  	if (!_renderThread.joinable())
  		return;
  	/* Updates queued from here on go to the SDL thread again, which may draw
-@@ -2606,7 +2631,7 @@ void SdlContext::stopRenderThread()
+@@ -2606,7 +2638,11 @@ void SdlContext::stopRenderThread()
  
  void SdlContext::renderThreadMain()
  {
 -#if defined(_WIN32)
++#if defined(__APPLE__)
++	/* One class above the vCPUs of a local VM: busy ones must not delay a frame. */
++	(void)pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
++#endif
 +#if defined(WITH_GPU_PRESENTER)
  	std::vector<HANDLE> handles;
  	std::vector<SdlWindow*> waiting;
  	/* Uploads happened whose superseded gfxredir buffers are not acked yet,
-@@ -3056,10 +3081,13 @@ void SdlContext::gfxRedirDropPool(UINT64 poolId)
+@@ -3056,10 +3092,13 @@ void SdlContext::gfxRedirDropPool(UINT64 poolId)
  void SdlContext::vailOpen(WwDisplayClientContext* ww)
  {
  	WINPR_ASSERT(ww);
@@ -208,7 +233,7 @@ index 5587feff8..412ac525d 100644
  
  	ww->custom = this;
  	ww->VailTarget = [](WwDisplayClientContext* context, UINT16 monitor, UINT32 generation,
-@@ -3096,13 +3124,20 @@ void SdlContext::vailOpen(WwDisplayClientContext* ww)
+@@ -3096,13 +3135,20 @@ void SdlContext::vailOpen(WwDisplayClientContext* ww)
  void SdlContext::cursorOpen(WwDisplayClientContext* ww)
  {
  	WINPR_ASSERT(ww);
@@ -231,7 +256,7 @@ index 5587feff8..412ac525d 100644
  		return;
  	}
  
-@@ -3129,7 +3164,7 @@ bool SdlContext::setDrawCursor(bool on)
+@@ -3129,7 +3175,7 @@ bool SdlContext::setDrawCursor(bool on)
  {
  	if (on == _drawCursor)
  		return true;
@@ -240,7 +265,7 @@ index 5587feff8..412ac525d 100644
  	if (!on)
  		setDrawnCursorImage(nullptr, {});
  	_drawCursor = on;
-@@ -3183,7 +3218,7 @@ void SdlContext::cursorPosition(UINT16 monitor, INT32 x, INT32 y, UINT32 flags)
+@@ -3183,7 +3229,7 @@ void SdlContext::cursorPosition(UINT16 monitor, INT32 x, INT32 y, UINT32 flags)
  
  void SdlContext::wakeRenderThread()
  {
@@ -249,7 +274,7 @@ index 5587feff8..412ac525d 100644
  	if (_renderWake)
  		(void)SetEvent(_renderWake);
  #endif
-@@ -3677,7 +3712,7 @@ int64_t SdlContext::monitorId(uint32_t index) const
+@@ -3677,7 +3723,7 @@ int64_t SdlContext::monitorId(uint32_t index) const
  
  bool SdlContext::pushUpdate(std::vector<SDL_Rect>&& rects)
  {
@@ -258,7 +283,7 @@ index 5587feff8..412ac525d 100644
  	/* The render thread takes it from here; no event for the SDL thread. */
  	if (_renderActive)
  	{
-@@ -3874,7 +3909,7 @@ void SdlContext::hideNotification(Uint32 serial)
+@@ -3874,7 +3920,7 @@ void SdlContext::hideNotification(Uint32 serial)
  
  void SdlContext::notifyUploadPath(int path)
  {
@@ -267,7 +292,7 @@ index 5587feff8..412ac525d 100644
  	/* Every window reports its own change; tell the user once. */
  	if (path == _uploadPath)
  		return;
-@@ -3894,7 +3929,7 @@ void SdlContext::notifyUploadPath(int path)
+@@ -3894,7 +3940,7 @@ void SdlContext::notifyUploadPath(int path)
  			text = "GPU sharing over VAIL,\ncopied from the other GPU through system memory";
  			break;
  		case Path::host:
@@ -2997,3 +3022,28 @@ index f94cca06f..1af9a8c24 100644
  	 * exists; turned off again if a window can't set it up. A window drawing
  	 * this way must only be drawn to from the context's render thread. */
  	static void setPresenter(bool enable);
+diff --git a/winpr/libwinpr/thread/thread.c b/winpr/libwinpr/thread/thread.c
+index d2e713f9b..89dd8411f 100644
+--- a/winpr/libwinpr/thread/thread.c
++++ b/winpr/libwinpr/thread/thread.c
+@@ -86,6 +86,9 @@
+ #ifndef _WIN32
+ 
+ #include <pthread.h>
++#if defined(__APPLE__)
++#include <pthread/qos.h>
++#endif
+ #include <winpr/crt.h>
+ #include <winpr/platform.h>
+ 
+@@ -508,6 +511,10 @@ static void* thread_launcher(void* arg)
+ 	WINPR_THREAD* thread = (WINPR_THREAD*)arg;
+ 	LPTHREAD_START_ROUTINE fkt = nullptr;
+ 
++#if defined(__APPLE__)
++	/* Channel threads take part in every frame, see SdlContext::renderThreadMain(). */
++	(void)pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
++#endif
+ 	if (!thread)
+ 	{
+ 		WLog_ERR(TAG, "Called with invalid argument %p", arg);

@@ -1,0 +1,21 @@
+Runs the virtual CPUs at a higher priority on macOS, so that busy programs on the
+Mac do not slow the VM down as much. From https://github.com/libkrun/libkrun/pull/1064.
+
+--- a/src/vmm/src/macos/vstate.rs
++++ b/src/vmm/src/macos/vstate.rs
+@@ -336,6 +336,15 @@
+         let vcpu_thread = thread::Builder::new()
+             .name(format!("fc_vcpu {}", self.cpu_index()))
+             .spawn(move || {
++                // A new thread starts at the default class, where it competes equally with
++                // every busy process. Raising it takes effect only once the process has a
++                // task role.
++                unsafe {
++                    libc::pthread_set_qos_class_self_np(
++                        libc::qos_class_t::QOS_CLASS_USER_INITIATED,
++                        0,
++                    )
++                };
+                 self.init_thread_local_data()
+                     .expect("Cannot cleanly initialize vcpu TLS.");
+ 

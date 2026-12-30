@@ -163,7 +163,10 @@
       # nixpkgs only has the EFI variant for macOS, which boots through firmware.
       # Build the normal one, as on Linux, from the same source.
       darwin-libkrun = (darwin.libkrun-efi.override { withGpu = false; }).overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [ ./patches/libkrun-macos-dax.patch ];
+        patches = (old.patches or [ ]) ++ [
+          ./patches/libkrun-macos-dax.patch
+          ./patches/libkrun-macos-qos.patch
+        ];
         makeFlags = [
           "PREFIX=${placeholder "out"}"
           "BLK=1"

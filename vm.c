@@ -14,6 +14,9 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach/mach.h>
+#endif
 
 // For VM_KERNEL: libkrun's default command line, without `nomodule`.
 #define KERNEL_CMDLINE \
@@ -154,6 +157,12 @@ int main(int argc, char **argv) {
     int lock = open(disk, O_RDWR | O_CLOEXEC);
     if (lock < 0) die(disk);
     if (flock(lock, LOCK_EX | LOCK_NB) < 0) die("disk is in use");
+
+#ifdef __APPLE__
+    // Without a role, macOS ignores the priority that libkrun gives the virtual CPUs.
+    task_category_policy_data_t role = {.role = TASK_DEFAULT_APPLICATION};
+    task_policy_set(mach_task_self(), TASK_CATEGORY_POLICY, (task_policy_t)&role, TASK_CATEGORY_POLICY_COUNT);
+#endif
 
     CHECK(krun_set_log_level(KRUN_LOG_LEVEL_ERROR));
     int ctx = krun_create_ctx();

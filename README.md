@@ -74,6 +74,8 @@ VM_KERNEL=Image VM_POOL=pool make run
 
 Without `VM_KERNEL`, the VM boots libkrun's kernel. `VM_POOL` is the memory for wulkan, see below. It needs `libkrun-macos-dax.patch`, which the flake applies: without it, the guest hangs when it first uses that memory.
 
+The virtual CPUs, `wulkan-host` and `viewer` run at a higher priority than the Mac's other programs, so that a busy Mac does not slow the desktop down (`libkrun-macos-qos.patch` for the virtual CPUs). Leave one of the Mac's cores to macOS: with a virtual CPU for each core, the desktop stutters while all of them are busy. On an M1 Pro with 10 cores, 9 virtual CPUs have 98% of the throughput of 10.
+
 `nix develop .#kernel` and `make test` are Linux-only so far.
 
 ### macaway

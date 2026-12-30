@@ -1458,19 +1458,21 @@ index 00000000..3da46eea
 +
 +#endif /* VKR_POOL_SHIM_H */
 diff --git a/src/venus/vkr_queue.c b/src/venus/vkr_queue.c
-index af7b23c7..bafe3a04 100644
+index af7b23c7..0cbce86f 100644
 --- a/src/venus/vkr_queue.c
 +++ b/src/venus/vkr_queue.c
-@@ -5,193 +5,21 @@
+@@ -5,8 +5,8 @@
  
  #include "vkr_queue.h"
  
 -#ifdef _WIN32
 -#include <windows.h>
--#endif
--
- #include "vn_protocol_renderer_queue.h"
++#ifdef __APPLE__
++#include <pthread/qos.h>
+ #endif
  
+ #include "vn_protocol_renderer_queue.h"
+@@ -14,184 +14,16 @@
  #include "vkr_context.h"
  #include "vkr_physical_device.h"
  #include "vkr_queue_gen.h"
@@ -1478,8 +1480,8 @@ index af7b23c7..bafe3a04 100644
 -
 -#define VKR_QUEUE_MARKER_COUNT 64
 -#define VKR_QUEUE_MARKER_STRIDE 64 /* one cache line each */
--
--static void
+ 
+ static void
 -vkr_queue_fini_markers(struct vkr_queue *queue)
 -{
 -   struct vn_device_proc_table *vk = &queue->device->proc_table;
@@ -1610,7 +1612,7 @@ index af7b23c7..bafe3a04 100644
 -{
 -   struct vn_device_proc_table *vk = &queue->device->proc_table;
 -   VkDevice dev = queue->device->base.handle.device;
- 
+-
 -   if (!queue->markers)
 -      return NULL;
 -
@@ -1637,7 +1639,7 @@ index af7b23c7..bafe3a04 100644
 -/* An empty submit needs no marker of its own if it only waits for binary semaphores that
 - * earlier submits to the same queue signal.
 - */
- static void
+-static void
 -vkr_queue_track_wait(struct vkr_queue *queue, VkSemaphore handle, uint64_t value)
 +vkr_queue_track_wait(VkSemaphore handle, uint64_t value)
  {
@@ -1660,7 +1662,7 @@ index af7b23c7..bafe3a04 100644
  }
  
  /* A killed guest leaves submits that wait for a value it would have signaled. Without it
-@@ -233,38 +61,6 @@ vkr_device_release_timeline_waits(struct vkr_device *dev)
+@@ -233,38 +65,6 @@ vkr_device_release_timeline_waits(struct vkr_device *dev)
     }
  }
  
@@ -1699,7 +1701,7 @@ index af7b23c7..bafe3a04 100644
  static struct vkr_queue_sync *
  vkr_device_alloc_queue_sync(struct vkr_device *dev,
                              uint32_t fence_flags,
-@@ -301,7 +97,6 @@ vkr_device_alloc_queue_sync(struct vkr_device *dev,
+@@ -301,7 +101,6 @@ vkr_device_alloc_queue_sync(struct vkr_device *dev,
     }
  
     sync->device_lost = false;
@@ -1707,7 +1709,7 @@ index af7b23c7..bafe3a04 100644
     sync->flags = fence_flags;
     sync->ring_idx = ring_idx;
     sync->fence_id = fence_id;
-@@ -321,8 +116,6 @@ static inline void
+@@ -321,8 +120,6 @@ static inline void
  vkr_queue_sync_retire(struct vkr_queue *queue, struct vkr_queue_sync *sync)
  {
     TRACE_FUNC();
@@ -1716,7 +1718,7 @@ index af7b23c7..bafe3a04 100644
     queue->context->retire_fence(queue->context->ctx_id, sync->ring_idx, sync->fence_id);
     vkr_device_free_queue_sync(queue->device, sync);
  }
-@@ -343,12 +136,7 @@ vkr_queue_sync_submit(struct vkr_queue *queue,
+@@ -343,12 +140,7 @@ vkr_queue_sync_submit(struct vkr_queue *queue,
        return false;
  
     mtx_lock(&queue->vk_mutex);
@@ -1730,7 +1732,7 @@ index af7b23c7..bafe3a04 100644
     mtx_unlock(&queue->vk_mutex);
  
     if (result == VK_ERROR_DEVICE_LOST) {
-@@ -393,7 +181,6 @@ vkr_queue_destroy(struct vkr_context *ctx, struct vkr_queue *queue)
+@@ -393,7 +185,6 @@ vkr_queue_destroy(struct vkr_context *ctx, struct vkr_queue *queue)
  
     list_del(&queue->base.track_head);
  
@@ -1738,7 +1740,18 @@ index af7b23c7..bafe3a04 100644
     mtx_destroy(&queue->vk_mutex);
  
     if (queue->ring_idx > 0)
-@@ -434,8 +221,6 @@ vkr_queue_thread(void *arg)
+@@ -417,6 +208,10 @@ vkr_queue_thread(void *arg)
+ 
+    snprintf(thread_name, ARRAY_SIZE(thread_name), "vkr-queue-%d", ctx->ctx_id);
+    u_thread_setname(thread_name);
++#ifdef __APPLE__
++   /* The guest waits for the fences that this thread retires. */
++   pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
++#endif
+ 
+    mtx_lock(&queue->sync_thread.mutex);
+    while (true) {
+@@ -434,8 +229,6 @@ vkr_queue_thread(void *arg)
        VkResult result;
        if (sync->device_lost) {
           result = VK_ERROR_DEVICE_LOST;
@@ -1747,7 +1760,7 @@ index af7b23c7..bafe3a04 100644
        } else {
           TRACE_SCOPE("vk->WaitForFences");
           result = vk->WaitForFences(dev->base.handle.device, 1, &sync->fence, true,
-@@ -632,40 +417,22 @@ vkr_dispatch_vkQueueSubmit(UNUSED struct vn_dispatch_context *dispatch,
+@@ -632,40 +425,22 @@ vkr_dispatch_vkQueueSubmit(UNUSED struct vn_dispatch_context *dispatch,
     struct vkr_queue *queue = vkr_queue_from_handle(args->queue);
     struct vn_device_proc_table *vk = &queue->device->proc_table;
  
@@ -1796,7 +1809,7 @@ index af7b23c7..bafe3a04 100644
     mtx_unlock(&queue->vk_mutex);
  }
  
-@@ -680,7 +447,6 @@ vkr_dispatch_vkQueueBindSparse(UNUSED struct vn_dispatch_context *dispatch,
+@@ -680,7 +455,6 @@ vkr_dispatch_vkQueueBindSparse(UNUSED struct vn_dispatch_context *dispatch,
     vn_replace_vkQueueBindSparse_args_handle(args);
  
     mtx_lock(&queue->vk_mutex);
@@ -1804,7 +1817,7 @@ index af7b23c7..bafe3a04 100644
     args->ret =
        vk->QueueBindSparse(args->queue, args->bindInfoCount, args->pBindInfo, args->fence);
     mtx_unlock(&queue->vk_mutex);
-@@ -703,39 +469,18 @@ vkr_dispatch_vkQueueSubmit2(UNUSED struct vn_dispatch_context *dispatch,
+@@ -703,39 +477,18 @@ vkr_dispatch_vkQueueSubmit2(UNUSED struct vn_dispatch_context *dispatch,
     struct vkr_queue *queue = vkr_queue_from_handle(args->queue);
     struct vn_device_proc_table *vk = &queue->device->proc_table;
  
@@ -1848,7 +1861,7 @@ index af7b23c7..bafe3a04 100644
     mtx_unlock(&queue->vk_mutex);
  }
  
-@@ -789,7 +534,7 @@ vkr_dispatch_vkWaitForFences(UNUSED struct vn_dispatch_context *dispatch,
+@@ -789,7 +542,7 @@ vkr_dispatch_vkWaitForFences(UNUSED struct vn_dispatch_context *dispatch,
                                   args->waitAll, args->timeout);
  }
  
@@ -1857,7 +1870,7 @@ index af7b23c7..bafe3a04 100644
  static void
  vkr_dispatch_vkResetFenceResourceMESA(struct vn_dispatch_context *dispatch,
                                        struct vn_command_vkResetFenceResourceMESA *args)
-@@ -871,7 +616,7 @@ vkr_dispatch_vkSignalSemaphore(UNUSED struct vn_dispatch_context *dispatch,
+@@ -871,7 +624,7 @@ vkr_dispatch_vkSignalSemaphore(UNUSED struct vn_dispatch_context *dispatch,
     args->ret = vk->SignalSemaphore(args->device, args->pSignalInfo);
  }
  
@@ -1866,7 +1879,7 @@ index af7b23c7..bafe3a04 100644
  static void
  vkr_dispatch_vkWaitSemaphoreResourceMESA(
     struct vn_dispatch_context *dispatch,
-@@ -1002,7 +747,7 @@ vkr_context_init_fence_dispatch(struct vkr_context *ctx)
+@@ -1002,7 +755,7 @@ vkr_context_init_fence_dispatch(struct vkr_context *ctx)
     dispatch->dispatch_vkGetFenceStatus = vkr_dispatch_vkGetFenceStatus;
     dispatch->dispatch_vkWaitForFences = vkr_dispatch_vkWaitForFences;
  
@@ -1875,7 +1888,7 @@ index af7b23c7..bafe3a04 100644
     /* only Mesa before 26.3 needs it */
     dispatch->dispatch_vkResetFenceResourceMESA = NULL;
  #else
-@@ -1022,7 +767,7 @@ vkr_context_init_semaphore_dispatch(struct vkr_context *ctx)
+@@ -1022,7 +775,7 @@ vkr_context_init_semaphore_dispatch(struct vkr_context *ctx)
     dispatch->dispatch_vkWaitSemaphores = vkr_dispatch_vkWaitSemaphores;
     dispatch->dispatch_vkSignalSemaphore = vkr_dispatch_vkSignalSemaphore;
  
@@ -1968,7 +1981,7 @@ index 14f8e53c..7e8dd5e9 100644
  vkr_renderer_lookup_context(uint32_t ctx_id)
  {
 diff --git a/src/venus/vkr_ring.c b/src/venus/vkr_ring.c
-index 120d6e50..a3fce795 100644
+index 120d6e50..a24a4212 100644
 --- a/src/venus/vkr_ring.c
 +++ b/src/venus/vkr_ring.c
 @@ -8,8 +8,6 @@
@@ -1996,7 +2009,7 @@ index 120d6e50..a3fce795 100644
 -/* Commands of one frame follow each other within this time; polling longer only costs CPU. */
 -#define VKR_RING_POLL_NS 300000
 -
--static void
+ static void
 -vkr_ring_relax(const struct vkr_ring *ring, UNUSED uint32_t *iter)
 -{
 -   vkr_win32_relax(ring->control.tail, ring->buffer.cur);
@@ -2026,7 +2039,7 @@ index 120d6e50..a3fce795 100644
 -   return idle;
 -}
 -#else
- static void
+-static void
 -vkr_ring_relax(UNUSED const struct vkr_ring *ring, uint32_t *iter)
 +vkr_ring_relax(uint32_t *iter)
  {
@@ -2050,7 +2063,24 @@ index 120d6e50..a3fce795 100644
  static bool
  vkr_ring_submit_cmd(struct vkr_ring *ring,
                      const uint8_t *buffer,
-@@ -316,10 +268,6 @@ vkr_ring_thread(void *arg)
+@@ -306,20 +258,22 @@ vkr_ring_thread(void *arg)
+ 
+    snprintf(thread_name, ARRAY_SIZE(thread_name), "vkr-ring-%d", ctx->ctx_id);
+    u_thread_setname(thread_name);
++#ifdef __APPLE__
++   /* A new thread starts at the default class, where it competes equally with every
++    * busy process. Raising it takes effect only if the process has a task role.
++    */
++   pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
++#endif
+    if (ring->prio_valid) {
+ #ifdef __APPLE__
+       /* On macOS setpriority(PRIO_PROCESS, 0, prio) renices the whole process, not
+        * the calling thread, and an unprivileged process can never lower its nice
+        * value again. Lower only this thread's QoS class for a positive guest nice
+-       * value instead; a negative one stays at the default class like a request for
++       * value instead; a negative one stays at the class above like a request for
+        * a high priority without CAP_SYS_NICE on Linux.
         */
        if (ring->prio > 0)
           pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
@@ -2061,7 +2091,7 @@ index 120d6e50..a3fce795 100644
  #else
        if (setpriority(PRIO_PROCESS, 0, ring->prio)) {
  #ifdef DEBUG
-@@ -333,17 +281,13 @@ vkr_ring_thread(void *arg)
+@@ -333,17 +287,13 @@ vkr_ring_thread(void *arg)
  #endif
     }
  
@@ -2081,7 +2111,7 @@ index 120d6e50..a3fce795 100644
           vkr_ring_set_status_bits(ring, VK_RING_STATUS_IDLE_BIT_MESA);
           wait = ring->buffer.cur == vkr_ring_load_tail(ring);
           if (!wait)
-@@ -408,15 +352,11 @@ vkr_ring_thread(void *arg)
+@@ -408,15 +358,11 @@ vkr_ring_thread(void *arg)
              }
           }
  
@@ -2098,7 +2128,7 @@ index 120d6e50..a3fce795 100644
     if (ret < 0) {
        vkr_ring_set_status_bits(ring, VK_RING_STATUS_FATAL_BIT_MESA);
        vkr_context_on_ring_fatal(ctx);
-@@ -441,11 +381,7 @@ bool
+@@ -441,11 +387,7 @@ bool
  vkr_ring_stop(struct vkr_ring *ring)
  {
     mtx_lock(&ring->mutex);
@@ -2110,7 +2140,7 @@ index 120d6e50..a3fce795 100644
        mtx_unlock(&ring->mutex);
        return false;
     }
-@@ -464,9 +400,6 @@ vkr_ring_notify(struct vkr_ring *ring)
+@@ -464,9 +406,6 @@ vkr_ring_notify(struct vkr_ring *ring)
  {
     mtx_lock(&ring->mutex);
     ring->pending_notify = true;
