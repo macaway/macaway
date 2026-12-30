@@ -142,7 +142,8 @@ in
   services.udev.extraRules = ''
     KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", MODE="0660"
     SUBSYSTEM=="drm", KERNELS=="wulkan.*", MODE="0666"
-    SUBSYSTEM=="drm", KERNEL=="card0", KERNELS=="wulkan.*", TAG+="systemd", ENV{SYSTEMD_WANTS}="desktop.service"
+    SUBSYSTEM=="drm", KERNEL=="card0", KERNELS=="wulkan.*", TAG+="systemd"
+    ACTION=="add", SUBSYSTEM=="drm", KERNEL=="card0", KERNELS=="wulkan.*", ENV{SYSTEMD_WANTS}="desktop.service"
   '';
   # What a display manager does: a login session on seat0, which gets the
   # display from logind. It runs on the first virtual terminal, which is the
