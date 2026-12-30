@@ -1,5 +1,5 @@
 diff --git a/src/venus/vkr_buffer.c b/src/venus/vkr_buffer.c
-index 48d9406..c1f072e 100644
+index 48d94066..c1f072eb 100644
 --- a/src/venus/vkr_buffer.c
 +++ b/src/venus/vkr_buffer.c
 @@ -8,7 +8,7 @@
@@ -12,7 +12,7 @@ index 48d9406..c1f072e 100644
  static bool
  vkr_buffer_fix_create_info(const VkBufferCreateInfo *info)
 diff --git a/src/venus/vkr_buffer.h b/src/venus/vkr_buffer.h
-index 08ef649..064d7b3 100644
+index 08ef649b..064d7b3e 100644
 --- a/src/venus/vkr_buffer.h
 +++ b/src/venus/vkr_buffer.h
 @@ -11,7 +11,7 @@
@@ -25,7 +25,7 @@ index 08ef649..064d7b3 100644
  };
  VKR_DEFINE_OBJECT_CAST(buffer, VK_OBJECT_TYPE_BUFFER, VkBuffer)
 diff --git a/src/venus/vkr_command_buffer.c b/src/venus/vkr_command_buffer.c
-index 7196f62..75864ff 100644
+index 7196f622..75864ff2 100644
 --- a/src/venus/vkr_command_buffer.c
 +++ b/src/venus/vkr_command_buffer.c
 @@ -430,9 +430,9 @@ vkr_dispatch_vkCmdResetEvent(UNUSED struct vn_dispatch_context *dispatch,
@@ -42,7 +42,7 @@ index 7196f62..75864ff 100644
  #define VKR_FIX_QUEUE_FAMILIES(count, barriers)                                          \
     for (uint32_t _i = 0; _i < (count); _i++) {                                           \
 diff --git a/src/venus/vkr_context.c b/src/venus/vkr_context.c
-index b87d85a..2610420 100644
+index b87d85aa..26104202 100644
 --- a/src/venus/vkr_context.c
 +++ b/src/venus/vkr_context.c
 @@ -5,11 +5,8 @@
@@ -115,7 +115,7 @@ index b87d85a..2610420 100644
     return true;
  }
 diff --git a/src/venus/vkr_context.h b/src/venus/vkr_context.h
-index 05deef4..30617f3 100644
+index 05deef41..30617f37 100644
 --- a/src/venus/vkr_context.h
 +++ b/src/venus/vkr_context.h
 @@ -14,7 +14,8 @@
@@ -156,7 +156,7 @@ index 05deef4..30617f3 100644
  vkr_context_import_blob(struct vkr_context *ctx,
                          uint32_t res_id,
 diff --git a/src/venus/vkr_descriptor_set.c b/src/venus/vkr_descriptor_set.c
-index 6d48d14..5ec209f 100644
+index 6d48d14a..5ec209f4 100644
 --- a/src/venus/vkr_descriptor_set.c
 +++ b/src/venus/vkr_descriptor_set.c
 @@ -6,7 +6,6 @@
@@ -188,7 +188,7 @@ index 6d48d14..5ec209f 100644
  }
  
 diff --git a/src/venus/vkr_device.c b/src/venus/vkr_device.c
-index b4e2390..6a7d061 100644
+index b4e23902..6a7d061a 100644
 --- a/src/venus/vkr_device.c
 +++ b/src/venus/vkr_device.c
 @@ -12,8 +12,8 @@
@@ -241,7 +241,7 @@ index b4e2390..6a7d061 100644
                                          args->pCreateInfo->pQueueCreateInfos);
     free(exts);
 diff --git a/src/venus/vkr_device.h b/src/venus/vkr_device.h
-index 1f08a6f..cac0a21 100644
+index 1f08a6ff..cac0a218 100644
 --- a/src/venus/vkr_device.h
 +++ b/src/venus/vkr_device.h
 @@ -10,10 +10,6 @@
@@ -268,7 +268,7 @@ index 1f08a6f..cac0a21 100644
  
     mtx_t free_sync_mutex;
 diff --git a/src/venus/vkr_device_memory.h b/src/venus/vkr_device_memory.h
-index 30d400b..e9fa594 100644
+index 30d400bc..e9fa594f 100644
 --- a/src/venus/vkr_device_memory.h
 +++ b/src/venus/vkr_device_memory.h
 @@ -27,11 +27,9 @@ struct vkr_device_memory {
@@ -298,7 +298,7 @@ diff --git a/src/venus/vkr_device_memory_win32.c b/src/venus/vkr_device_memory_p
 similarity index 72%
 rename from src/venus/vkr_device_memory_win32.c
 rename to src/venus/vkr_device_memory_pool.c
-index 0df14c5..8458279 100644
+index 0df14c5f..8458279a 100644
 --- a/src/venus/vkr_device_memory_win32.c
 +++ b/src/venus/vkr_device_memory_pool.c
 @@ -3,19 +3,22 @@
@@ -595,7 +595,7 @@ index 0df14c5..8458279 100644
           .memory_type_index = mem->memory_type_index,
        },
 diff --git a/src/venus/vkr_image.c b/src/venus/vkr_image.c
-index d13118a..ca3fa67 100644
+index d13118a1..ca3fa67c 100644
 --- a/src/venus/vkr_image.c
 +++ b/src/venus/vkr_image.c
 @@ -9,7 +9,7 @@
@@ -757,7 +757,7 @@ index d13118a..ca3fa67 100644
     vkr_image_fix_create_info(dev->physical_device, args->pInfo->pCreateInfo, &shim);
  #endif
 diff --git a/src/venus/vkr_image.h b/src/venus/vkr_image.h
-index e466c85..19295dc 100644
+index e466c85d..19295dc7 100644
 --- a/src/venus/vkr_image.h
 +++ b/src/venus/vkr_image.h
 @@ -10,15 +10,15 @@
@@ -801,7 +801,7 @@ index e466c85..19295dc 100644
  vkr_image_fix_create_info(const struct vkr_physical_device *physical_dev,
                            const VkImageCreateInfo *create_info,
 diff --git a/src/venus/vkr_library.c b/src/venus/vkr_library.c
-index c5657a0..dc1f42c 100644
+index c5657a08..dc1f42c4 100644
 --- a/src/venus/vkr_library.c
 +++ b/src/venus/vkr_library.c
 @@ -5,11 +5,7 @@
@@ -866,7 +866,7 @@ index c5657a0..dc1f42c 100644
        lib->handle = NULL;
     }
 diff --git a/src/venus/vkr_physical_device.c b/src/venus/vkr_physical_device.c
-index 567faa3..47c133d 100644
+index 567faa31..47c133de 100644
 --- a/src/venus/vkr_physical_device.c
 +++ b/src/venus/vkr_physical_device.c
 @@ -6,11 +6,8 @@
@@ -1181,7 +1181,7 @@ index 567faa3..47c133d 100644
        &args->pExternalBufferProperties->externalMemoryProperties);
  #endif
 diff --git a/src/venus/vkr_physical_device.h b/src/venus/vkr_physical_device.h
-index 4e0f538..a3b6c3f 100644
+index 4e0f5389..a3b6c3f0 100644
 --- a/src/venus/vkr_physical_device.h
 +++ b/src/venus/vkr_physical_device.h
 @@ -10,10 +10,12 @@
@@ -1211,7 +1211,7 @@ index 4e0f538..a3b6c3f 100644
     uint32_t queue_family_property_count;
 diff --git a/src/venus/vkr_pool_shim.c b/src/venus/vkr_pool_shim.c
 new file mode 100644
-index 0000000..7fedbae
+index 00000000..7fedbaeb
 --- /dev/null
 +++ b/src/venus/vkr_pool_shim.c
 @@ -0,0 +1,190 @@
@@ -1407,7 +1407,7 @@ index 0000000..7fedbae
 +}
 diff --git a/src/venus/vkr_pool_shim.h b/src/venus/vkr_pool_shim.h
 new file mode 100644
-index 0000000..3da46ee
+index 00000000..3da46eea
 --- /dev/null
 +++ b/src/venus/vkr_pool_shim.h
 @@ -0,0 +1,46 @@
@@ -1458,7 +1458,7 @@ index 0000000..3da46ee
 +
 +#endif /* VKR_POOL_SHIM_H */
 diff --git a/src/venus/vkr_queue.c b/src/venus/vkr_queue.c
-index af7b23c..bafe3a0 100644
+index af7b23c7..bafe3a04 100644
 --- a/src/venus/vkr_queue.c
 +++ b/src/venus/vkr_queue.c
 @@ -5,193 +5,21 @@
@@ -1885,7 +1885,7 @@ index af7b23c..bafe3a0 100644
     dispatch->dispatch_vkWaitSemaphoreResourceMESA = NULL;
     dispatch->dispatch_vkImportSemaphoreResourceMESA = NULL;
 diff --git a/src/venus/vkr_queue.h b/src/venus/vkr_queue.h
-index ea276bc..251f6b4 100644
+index ea276bce..251f6b42 100644
 --- a/src/venus/vkr_queue.h
 +++ b/src/venus/vkr_queue.h
 @@ -8,19 +8,8 @@
@@ -1946,7 +1946,7 @@ index ea276bc..251f6b4 100644
  vkr_queue_destroy(struct vkr_context *ctx, struct vkr_queue *queue);
  
 diff --git a/src/venus/vkr_renderer.c b/src/venus/vkr_renderer.c
-index 14f8e53..7e8dd5e 100644
+index 14f8e53c..7e8dd5e9 100644
 --- a/src/venus/vkr_renderer.c
 +++ b/src/venus/vkr_renderer.c
 @@ -6,7 +6,7 @@
@@ -1968,7 +1968,7 @@ index 14f8e53..7e8dd5e 100644
  vkr_renderer_lookup_context(uint32_t ctx_id)
  {
 diff --git a/src/venus/vkr_ring.c b/src/venus/vkr_ring.c
-index 120d6e5..a3fce79 100644
+index 120d6e50..a3fce795 100644
 --- a/src/venus/vkr_ring.c
 +++ b/src/venus/vkr_ring.c
 @@ -8,8 +8,6 @@
@@ -2121,7 +2121,7 @@ index 120d6e5..a3fce79 100644
     mtx_unlock(&ring->mutex);
  
 diff --git a/src/venus/vkr_ring.h b/src/venus/vkr_ring.h
-index 4f50167..89d8159 100644
+index 4f501676..89d8159e 100644
 --- a/src/venus/vkr_ring.h
 +++ b/src/venus/vkr_ring.h
 @@ -101,10 +101,6 @@ struct vkr_ring {
@@ -2137,7 +2137,7 @@ index 4f50167..89d8159 100644
  
 diff --git a/src/venus/vkr_win32_shim.c b/src/venus/vkr_win32_shim.c
 deleted file mode 100644
-index be31013..0000000
+index be31013a..00000000
 --- a/src/venus/vkr_win32_shim.c
 +++ /dev/null
 @@ -1,158 +0,0 @@
@@ -2301,7 +2301,7 @@ index be31013..0000000
 -#endif /* _WIN32 */
 diff --git a/src/venus/vkr_win32_shim.h b/src/venus/vkr_win32_shim.h
 deleted file mode 100644
-index 07be305..0000000
+index 07be305a..00000000
 --- a/src/venus/vkr_win32_shim.h
 +++ /dev/null
 @@ -1,42 +0,0 @@
@@ -2348,7 +2348,7 @@ index 07be305..0000000
 -
 -#endif /* VKR_WIN32_SHIM_H */
 diff --git a/src/virgl_context.h b/src/virgl_context.h
-index 0575b80..662e3f3 100644
+index 0575b802..662e3f3a 100644
 --- a/src/virgl_context.h
 +++ b/src/virgl_context.h
 @@ -55,11 +55,19 @@ struct virgl_context_blob {
@@ -2375,7 +2375,7 @@ index 0575b80..662e3f3 100644
  
  struct virgl_context;
 diff --git a/src/virgl_resource.h b/src/virgl_resource.h
-index e4a3874..7274c4b 100644
+index e4a3874a..7274c4bf 100644
 --- a/src/virgl_resource.h
 +++ b/src/virgl_resource.h
 @@ -62,8 +62,6 @@ enum virgl_resource_fd_type {

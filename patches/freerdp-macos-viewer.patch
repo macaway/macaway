@@ -1,5 +1,5 @@
 diff --git a/client/SDL/SDL3/CMakeLists.txt b/client/SDL/SDL3/CMakeLists.txt
-index 56af58f..0a9f7c3 100644
+index 56af58fd0..0a9f7c356 100644
 --- a/client/SDL/SDL3/CMakeLists.txt
 +++ b/client/SDL/SDL3/CMakeLists.txt
 @@ -140,7 +140,19 @@ if(WIN32)
@@ -23,7 +23,7 @@ index 56af58f..0a9f7c3 100644
  
  add_win_console_manifest(SRCS)
 diff --git a/client/SDL/SDL3/sdl_channels.cpp b/client/SDL/SDL3/sdl_channels.cpp
-index 54f6a05..d75094f 100644
+index 54f6a0524..d75094f95 100644
 --- a/client/SDL/SDL3/sdl_channels.cpp
 +++ b/client/SDL/SDL3/sdl_channels.cpp
 @@ -35,7 +35,7 @@
@@ -45,7 +45,7 @@ index 54f6a05..d75094f 100644
  		{ sdl_win32_power_inhibit(flags); };
  		/* Starts watching the lock state while the user is at the session. */
 diff --git a/client/SDL/SDL3/sdl_context.cpp b/client/SDL/SDL3/sdl_context.cpp
-index 5587fef..412ac52 100644
+index 5587feff8..412ac525d 100644
 --- a/client/SDL/SDL3/sdl_context.cpp
 +++ b/client/SDL/SDL3/sdl_context.cpp
 @@ -46,9 +46,11 @@
@@ -277,7 +277,7 @@ index 5587fef..412ac52 100644
  			break;
  		case Path::hostCrossAdapter:
 diff --git a/client/SDL/SDL3/sdl_d3d11_presenter.hpp b/client/SDL/SDL3/sdl_d3d11_presenter.hpp
-index a244c09..5da9c22 100644
+index a244c0935..5da9c2298 100644
 --- a/client/SDL/SDL3/sdl_d3d11_presenter.hpp
 +++ b/client/SDL/SDL3/sdl_d3d11_presenter.hpp
 @@ -58,6 +58,9 @@
@@ -302,7 +302,7 @@ index a244c09..5da9c22 100644
  	/* For the stats overlay: the swap chain's colour space, and how Windows
  	 * showed the frames since the last call (composed by DWM, or scanned
 diff --git a/client/SDL/SDL3/sdl_disp.cpp b/client/SDL/SDL3/sdl_disp.cpp
-index 00602c9..74fa566 100644
+index 00602c9dd..74fa5665c 100644
 --- a/client/SDL/SDL3/sdl_disp.cpp
 +++ b/client/SDL/SDL3/sdl_disp.cpp
 @@ -29,7 +29,7 @@
@@ -349,7 +349,7 @@ index 00602c9..74fa566 100644
  	if (!hwnd || !sdl_win32_hdr_info(hwnd, &info))
  		return;
 diff --git a/client/SDL/SDL3/sdl_disp.hpp b/client/SDL/SDL3/sdl_disp.hpp
-index b043bb4..7d162e2 100644
+index b043bb479..7d162e253 100644
 --- a/client/SDL/SDL3/sdl_disp.hpp
 +++ b/client/SDL/SDL3/sdl_disp.hpp
 @@ -101,7 +101,7 @@ class sdlDispContext
@@ -362,7 +362,7 @@ index b043bb4..7d162e2 100644
  	/* When each window last moved, in SDL ticks. */
  	std::map<SDL_WindowID, Uint64> _moved;
 diff --git a/client/SDL/SDL3/sdl_freerdp.cpp b/client/SDL/SDL3/sdl_freerdp.cpp
-index 49cc682..436d86e 100644
+index 49cc68294..436d86e6a 100644
 --- a/client/SDL/SDL3/sdl_freerdp.cpp
 +++ b/client/SDL/SDL3/sdl_freerdp.cpp
 @@ -79,6 +79,9 @@
@@ -437,7 +437,7 @@ index 49cc682..436d86e 100644
  	/* Redirect SDL log messages to wLog */
 diff --git a/client/SDL/SDL3/sdl_mac_hdr_info.mm b/client/SDL/SDL3/sdl_mac_hdr_info.mm
 new file mode 100644
-index 0000000..6ad02a2
+index 000000000..6ad02a2f2
 --- /dev/null
 +++ b/client/SDL/SDL3/sdl_mac_hdr_info.mm
 @@ -0,0 +1,44 @@
@@ -487,7 +487,7 @@ index 0000000..6ad02a2
 +}
 diff --git a/client/SDL/SDL3/sdl_mac_input.hpp b/client/SDL/SDL3/sdl_mac_input.hpp
 new file mode 100644
-index 0000000..2c686e3
+index 000000000..2c686e3f8
 --- /dev/null
 +++ b/client/SDL/SDL3/sdl_mac_input.hpp
 @@ -0,0 +1,35 @@
@@ -528,7 +528,7 @@ index 0000000..2c686e3
 +} // namespace sdl::mac
 diff --git a/client/SDL/SDL3/sdl_mac_input.mm b/client/SDL/SDL3/sdl_mac_input.mm
 new file mode 100644
-index 0000000..bc77248
+index 000000000..bc77248a7
 --- /dev/null
 +++ b/client/SDL/SDL3/sdl_mac_input.mm
 @@ -0,0 +1,349 @@
@@ -883,7 +883,7 @@ index 0000000..bc77248
 +}
 diff --git a/client/SDL/SDL3/sdl_mac_menu.mm b/client/SDL/SDL3/sdl_mac_menu.mm
 new file mode 100644
-index 0000000..8d6f9b4
+index 000000000..8d6f9b463
 --- /dev/null
 +++ b/client/SDL/SDL3/sdl_mac_menu.mm
 @@ -0,0 +1,27 @@
@@ -916,7 +916,7 @@ index 0000000..8d6f9b4
 +}
 diff --git a/client/SDL/SDL3/sdl_mac_power.cpp b/client/SDL/SDL3/sdl_mac_power.cpp
 new file mode 100644
-index 0000000..d9116ee
+index 000000000..4bbae2a59
 --- /dev/null
 +++ b/client/SDL/SDL3/sdl_mac_power.cpp
 @@ -0,0 +1,58 @@
@@ -959,7 +959,7 @@ index 0000000..d9116ee
 +		return;
 +	}
 +	const auto rc = IOPMAssertionCreateWithName(
-+	    type, kIOPMAssertionLevelOn, CFSTR("The Weaselway desktop asks to stay awake"), &id);
++	    type, kIOPMAssertionLevelOn, CFSTR("The Macaway desktop asks to stay awake"), &id);
 +	if (rc != kIOReturnSuccess)
 +	{
 +		WLog_WARN(TAG, "IOPMAssertionCreateWithName: 0x%08x", static_cast<unsigned>(rc));
@@ -980,7 +980,7 @@ index 0000000..d9116ee
 +}
 diff --git a/client/SDL/SDL3/sdl_mac_text_canvas.mm b/client/SDL/SDL3/sdl_mac_text_canvas.mm
 new file mode 100644
-index 0000000..77404a1
+index 000000000..77404a15b
 --- /dev/null
 +++ b/client/SDL/SDL3/sdl_mac_text_canvas.mm
 @@ -0,0 +1,119 @@
@@ -1105,7 +1105,7 @@ index 0000000..77404a1
 +}
 diff --git a/client/SDL/SDL3/sdl_mac_vblank.mm b/client/SDL/SDL3/sdl_mac_vblank.mm
 new file mode 100644
-index 0000000..fec3924
+index 000000000..fec392494
 --- /dev/null
 +++ b/client/SDL/SDL3/sdl_mac_vblank.mm
 @@ -0,0 +1,99 @@
@@ -1210,7 +1210,7 @@ index 0000000..fec3924
 +}
 diff --git a/client/SDL/SDL3/sdl_metal_presenter.mm b/client/SDL/SDL3/sdl_metal_presenter.mm
 new file mode 100644
-index 0000000..fb83215
+index 000000000..fb83215d1
 --- /dev/null
 +++ b/client/SDL/SDL3/sdl_metal_presenter.mm
 @@ -0,0 +1,879 @@
@@ -2095,7 +2095,7 @@ index 0000000..fb83215
 +}
 diff --git a/client/SDL/SDL3/sdl_text_canvas.hpp b/client/SDL/SDL3/sdl_text_canvas.hpp
 new file mode 100644
-index 0000000..f645684
+index 000000000..f64568407
 --- /dev/null
 +++ b/client/SDL/SDL3/sdl_text_canvas.hpp
 @@ -0,0 +1,49 @@
@@ -2149,7 +2149,7 @@ index 0000000..f645684
 +	std::unique_ptr<Impl> _impl;
 +};
 diff --git a/client/SDL/SDL3/sdl_utils.cpp b/client/SDL/SDL3/sdl_utils.cpp
-index 2377e0b..358826e 100644
+index 2377e0bba..358826ed2 100644
 --- a/client/SDL/SDL3/sdl_utils.cpp
 +++ b/client/SDL/SDL3/sdl_utils.cpp
 @@ -533,6 +533,11 @@ namespace sdl::utils
@@ -2165,7 +2165,7 @@ index 2377e0b..358826e 100644
  	{
  		const char* prefix = "FreeRDP:";
 diff --git a/client/SDL/SDL3/sdl_utils.hpp b/client/SDL/SDL3/sdl_utils.hpp
-index 32af8cf..6b6f4d3 100644
+index 32af8cfc6..6b6f4d3d1 100644
 --- a/client/SDL/SDL3/sdl_utils.hpp
 +++ b/client/SDL/SDL3/sdl_utils.hpp
 @@ -125,6 +125,11 @@ namespace sdl::utils
@@ -2181,7 +2181,7 @@ index 32af8cf..6b6f4d3 100644
  	[[nodiscard]] std::string windowTitle(const rdpSettings* settings);
  
 diff --git a/client/SDL/SDL3/sdl_win32_power.hpp b/client/SDL/SDL3/sdl_win32_power.hpp
-index c726f5f..e54448b 100644
+index c726f5fea..e54448b89 100644
 --- a/client/SDL/SDL3/sdl_win32_power.hpp
 +++ b/client/SDL/SDL3/sdl_win32_power.hpp
 @@ -22,5 +22,5 @@
@@ -2192,7 +2192,7 @@ index c726f5f..e54448b 100644
 + * lock state. On macOS it holds power assertions, also while locked. */
  void sdl_win32_power_inhibit(uint32_t flags);
 diff --git a/client/SDL/SDL3/sdl_win32_refresh_rate.hpp b/client/SDL/SDL3/sdl_win32_refresh_rate.hpp
-index 6cb709e..961650e 100644
+index 6cb709ec6..961650e9f 100644
 --- a/client/SDL/SDL3/sdl_win32_refresh_rate.hpp
 +++ b/client/SDL/SDL3/sdl_win32_refresh_rate.hpp
 @@ -19,7 +19,7 @@
@@ -2214,7 +2214,7 @@ index 6cb709e..961650e 100644
  [[nodiscard]] bool sdl_win32_hdr_info(HWND hwnd, WWDISPLAY_HDR_INFO* info);
 diff --git a/client/SDL/SDL3/sdl_win32_text_canvas.cpp b/client/SDL/SDL3/sdl_win32_text_canvas.cpp
 new file mode 100644
-index 0000000..db1e5b3
+index 000000000..db1e5b333
 --- /dev/null
 +++ b/client/SDL/SDL3/sdl_win32_text_canvas.cpp
 @@ -0,0 +1,109 @@
@@ -2328,7 +2328,7 @@ index 0000000..db1e5b3
 +	return static_cast<const Uint8*>(_impl->bits)[4ll * (1ll * _impl->w * y + x) + 1];
 +}
 diff --git a/client/SDL/SDL3/sdl_win32_vblank.cpp b/client/SDL/SDL3/sdl_win32_vblank.cpp
-index 75542c1..506d9ee 100644
+index 75542c13d..506d9eed4 100644
 --- a/client/SDL/SDL3/sdl_win32_vblank.cpp
 +++ b/client/SDL/SDL3/sdl_win32_vblank.cpp
 @@ -20,6 +20,7 @@
@@ -2389,7 +2389,7 @@ index 75542c1..506d9ee 100644
   * the nominal one. The fit gives the real one, for the server's vblank to run
   * at; a window that does not fit a straight line well is dropped. */
 diff --git a/client/SDL/SDL3/sdl_win32_vblank.hpp b/client/SDL/SDL3/sdl_win32_vblank.hpp
-index 2a38d05..35fcb22 100644
+index 2a38d0584..35fcb22df 100644
 --- a/client/SDL/SDL3/sdl_win32_vblank.hpp
 +++ b/client/SDL/SDL3/sdl_win32_vblank.hpp
 @@ -19,21 +19,45 @@
@@ -2477,7 +2477,7 @@ index 2a38d05..35fcb22 100644
 +#endif
  };
 diff --git a/client/SDL/SDL3/sdl_window.cpp b/client/SDL/SDL3/sdl_window.cpp
-index 1e0076e..910fe69 100644
+index 1e0076e9e..910fe6906 100644
 --- a/client/SDL/SDL3/sdl_window.cpp
 +++ b/client/SDL/SDL3/sdl_window.cpp
 @@ -33,8 +33,9 @@
@@ -2970,7 +2970,7 @@ index 1e0076e..910fe69 100644
  
  	std::unique_ptr<SDL_Window, void (*)(SDL_Window*)> window(createDummy(id), SDL_DestroyWindow);
 diff --git a/client/SDL/SDL3/sdl_window.hpp b/client/SDL/SDL3/sdl_window.hpp
-index f94cca0..1af9a8c 100644
+index f94cca06f..1af9a8c24 100644
 --- a/client/SDL/SDL3/sdl_window.hpp
 +++ b/client/SDL/SDL3/sdl_window.hpp
 @@ -19,6 +19,12 @@
