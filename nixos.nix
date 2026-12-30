@@ -1,6 +1,7 @@
 # NixOS guest for the VM. system.build.disk is a bare XFS image of it, without partitions.
 {
   config,
+  lib,
   pkgs,
   modulesPath,
   self,
@@ -58,7 +59,65 @@ in
   networking.nftables.enable = true;
   networking.dhcpcd.denyInterfaces = [ "dummy0" ];
   services.getty.autologinUser = "root";
+
+  # For vm-shell: sshd only on vsock, not on the network. It asks for no
+  # password, as only the host's user can open the socket of `vm`.
+  services.openssh = {
+    enable = true;
+    startWhenNeeded = true;
+    openFirewall = false;
+    hostKeys = [
+      {
+        type = "ed25519";
+        path = "/etc/ssh/ssh_host_ed25519_key";
+      }
+    ];
+    settings = {
+      PermitRootLogin = "yes";
+      PermitEmptyPasswords = "yes";
+    };
+  };
+  systemd.sockets.sshd.socketConfig.ListenStream = lib.mkForce "vsock::22";
+  security.pam.services.sshd.rules.auth.vsock = {
+    order = 0;
+    control = "sufficient";
+    modulePath = "${pkgs.linux-pam}/lib/security/pam_permit.so";
+  };
+  # systemd would listen on the same port, and on a socket for local users.
+  systemd.generators.systemd-ssh-generator = "/dev/null";
+
+  # For vm-usb: each connection is a USB device. The first line is its number and
+  # speed, then follows USB/IP, which the kernel speaks on the socket itself.
+  systemd.sockets.usb-attach = {
+    wantedBy = [ "sockets.target" ];
+    # libkrun's kernel has no USB.
+    unitConfig.ConditionPathExists = "/sys/devices/platform/vhci_hcd.0";
+    socketConfig = {
+      ListenStream = "vsock::3240";
+      Accept = true;
+    };
+  };
+  systemd.services."usb-attach@" = {
+    serviceConfig.StandardInput = "socket";
+    script = ''
+      cd /sys/devices/platform/vhci_hcd.0
+      read -r devid speed
+      hub=hs
+      [ "$speed" -lt 5 ] || hub=ss
+      while read -r type port state _ <&3; do
+        # 004: free
+        if [ "$type $state" = "$hub 004" ]; then
+          echo "$((10#$port)) 0 $devid $speed" > attach
+          exit
+        fi
+      done 3< status
+      echo "no free USB port" >&2
+      exit 1
+    '';
+  };
+
   environment.systemPackages = [
+    pkgs.alsa-utils
     pkgs.kmod
     pkgs.socat
     pkgs.vulkan-tools

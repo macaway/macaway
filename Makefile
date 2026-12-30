@@ -1,7 +1,7 @@
 # Run inside `nix develop`.
 DISK_SIZE ?= 8G
 
-all: vm nixos.img
+all: vm vm-usb nixos.img
 
 vm: vm.c vm.entitlements
 	$(CC) -O2 -Wall -Wextra -o $@ $< $$(pkg-config --cflags --libs libkrun)
@@ -9,6 +9,13 @@ ifeq ($(shell uname),Darwin)
 	# Hypervisor.framework refuses binaries without this entitlement.
 	/usr/bin/codesign --force --sign - --entitlements vm.entitlements $@
 endif
+
+vm-usb: vm-usb.c
+	$(CC) -O2 -Wall -Wextra -o $@ $< $$(pkg-config --cflags --libs libusb-1.0) -lpthread
+
+# vm-usb with a simulated microphone in place of libusb.
+usb-test-microphone: vm-usb.c usb-test-microphone.c
+	$(CC) -O2 -Wall -Wextra -o $@ $^ $$(pkg-config --cflags libusb-1.0) -lpthread
 
 # Preallocated copy of the flake's NixOS disk. An existing image is kept: update
 # the system with nixos-rebuild inside the VM, or delete nixos.img to start over.
@@ -18,10 +25,10 @@ nixos.img:
 	fallocate -l $(DISK_SIZE) $@.tmp
 	mv $@.tmp $@
 
-run: vm nixos.img
+run: all
 	./vm nixos.img
 
-test: vm
+test: vm vm-usb usb-test-microphone
 	./test.sh
 
 .PHONY: all run test

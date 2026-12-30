@@ -239,8 +239,12 @@
           pkgs.passt
           pkgs.socat
           pkgs.util-linux
+          pkgs.netcat # nc for vm-shell, which macOS has
         ];
-        buildInputs = [ libkrun ];
+        buildInputs = [
+          libkrun
+          pkgs.libusb1
+        ];
       };
     in
     {
@@ -263,7 +267,10 @@
           (wulkan-host darwin)
           viewer
         ];
-        buildInputs = [ darwin-libkrun ];
+        buildInputs = [
+          darwin-libkrun
+          darwin.libusb1
+        ];
         # libkrun loads libkrunfw by name at run time.
         NIX_LDFLAGS = "-rpath ${darwin-libkrunfw}/lib";
         VK_DRIVER_FILES = "${kosmickrisp}/share/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json";

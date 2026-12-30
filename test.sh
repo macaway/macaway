@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Builds a fresh test.img, boots it, and checks CPUs, memory, root disk, network,
-# vsock, sway, systemd, and that rebuilding the system inside the VM changes
+# vsock, vm-shell, sway, systemd, and that rebuilding the system inside the VM changes
 # nothing. Run with `make test` inside `nix develop`, or inside
-# `nix develop .#kernel` to also check our kernel, the example module, and
-# wulkan with wulkan-host rendering on lavapipe.
+# `nix develop .#kernel` to also check our kernel, the example module, vm-usb
+# with a simulated microphone, and wulkan with wulkan-host rendering on lavapipe.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -19,7 +19,7 @@ socat -u UNIX-LISTEN:vsock-host.sock,unlink-early CREATE:"$tmp/from-guest" &
 
 # The guest only takes input on its console, so type into a pseudo-terminal.
 mkfifo "$tmp/in"
-rm -f vsock-guest.sock vsock-wulkan.sock
+rm -f vsock-guest.sock vsock-wulkan.sock vsock-ssh.sock
 if [ -n "${KDIR:-}" ]; then
     export VM_POOL="$tmp/pool"
     mkdir "$VM_POOL"
@@ -34,9 +34,16 @@ for _ in $(seq 300); do
 done
 sleep 2
 
+ssh_reply=$(./vm-shell echo from-ssh)
+
 if [ -n "${KDIR:-}" ]; then
     make -C module
+    ./usb-test-microphone 1209:0001 &
     cat >&3 <<'EOG'
+for _ in $(seq 30); do [ -e /proc/asound/card0/stream0 ] && break; sleep 1; done
+# Each sample is one more than the last.
+arecord -q -D hw:0 -f S16_LE -r 48000 -c 1 -d 2 -t raw | od -An -v -w2 -t d2 |
+    awk 'NR > 1 && $1 != p + 1 && $1 != p - 65535 {bad++} {p = $1} END {print "mic=" NR " bad=" bad + 0}'
 mkdir -p /mnt && mount -t virtiofs share /mnt && insmod /mnt/hello.ko
 echo kernel=$(uname -r) mod=$(dmesg | grep -c "hello from a module")
 for _ in $(seq 30); do [ -e /dev/dri/renderD128 ] && break; sleep 1; done
@@ -94,6 +101,7 @@ expect 'http=200' "$tmp/out"
 expect 'outputs=1' "$tmp/out"
 expect '^from-guest' "$tmp/from-guest"
 [ "$reply" = from-guest-listener ] || { echo "FAIL: host to guest vsock: '$reply'" >&2; exit 1; }
+[ "$ssh_reply" = from-ssh ] || { echo "FAIL: vm-shell: '$ssh_reply'" >&2; exit 1; }
 expect 'switch=0' "$tmp/out"
 expect 'rebuild=unchanged generations=1' "$tmp/out"
 if grep -E 'will be (built|fetched)|downloading' "$tmp/out"; then
@@ -103,6 +111,7 @@ fi
 expect 'state=running' "$tmp/out"
 if [ -n "${KDIR:-}" ]; then
     expect 'kernel=7\.4\.[0-9]+ mod=1' "$tmp/out"
+    expect 'mic=96000 bad=0' "$tmp/out"
     expect 'render=wulkan' "$tmp/out"
     expect 'wulkan-host: connected' "$tmp/host"
     expect 'deviceName += Virtio-GPU Venus' "$tmp/out"

@@ -10,6 +10,40 @@ make test   # boots a fresh image (test.img) and checks it
 
 The disk keeps its changes between runs. Delete `nixos.img` to start over, and set the size with `make DISK_SIZE=16G`. To grow an existing disk, run `fallocate -l 16G nixos.img` while the VM is off: the filesystem grows on the next boot.
 
+## Shells
+
+`./vm-shell` opens a root shell in the VM. If the VM is not running, it starts it in the background, with the console in `vm.log`. You can open as many shells as you like, and closing them leaves the VM running.
+
+```sh
+./vm-shell                      # a shell
+./vm-shell journalctl -b        # one command
+./vm-shell -t htop              # one command that needs a terminal
+./vm-shell poweroff             # stops the VM
+```
+
+It is SSH over vsock, through the socket `vsock-ssh.sock`. sshd does not listen on the network. It asks for no password, because only your user can open the socket. For `scp`, port forwarding, or an editor, add the VM to `~/.ssh/config`:
+
+```
+Host workvm
+  User root
+  ProxyCommand nc -U /path/to/workvm/vsock-ssh.sock
+  StrictHostKeyChecking no
+  UserKnownHostsFile /dev/null
+```
+
+## USB devices
+
+`vm-usb` gives a USB device of the host to the VM until you press Ctrl-C:
+
+```sh
+./vm-usb                        # lists the devices
+sudo ./vm-usb 18d1:4eed         # VENDOR:PRODUCT
+```
+
+The host cannot use the device meanwhile. `sudo` is needed if a driver of the host holds the device, as for cameras and microphones. Start `vm-usb` once per device, in the directory of the VM.
+
+libkrun has no USB controller, so the device goes through USB/IP (Linux's protocol for USB over a network) on vsock. `vm-usb` uses libusb on the host, and the guest's kernel has the other end. This needs our kernel, which has drivers for cameras and audio. For other devices, add their drivers to `kernel.config`.
+
 ## macOS
 
 `nix develop` and `make run` also work on a Mac. The image and our kernel contain Linux programs, so a Mac cannot build them without a Linux builder. Build them on an aarch64 Linux machine with Nix, and copy them here:

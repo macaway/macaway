@@ -33,6 +33,12 @@
 // weaselwayd in the guest listens on this port for the viewer (sdl-freerdp).
 #define VSOCK_RDP_PORT 3389
 #define VSOCK_RDP_SOCK "vsock-rdp.sock"
+// sshd in the guest, for vm-shell. It asks for no password.
+#define VSOCK_SSH_PORT 22
+#define VSOCK_SSH_SOCK "vsock-ssh.sock"
+// The guest attaches a USB device per connection, for vm-usb.
+#define VSOCK_USB_PORT 3240
+#define VSOCK_USB_SOCK "vsock-usb.sock"
 // Address space for files that the guest maps directly (DAX).
 #define POOL_WINDOW_SIZE (2560ULL << 20)
 
@@ -127,6 +133,7 @@ int main(int argc, char **argv) {
         return 2;
     }
     const char *disk = argv[1];
+    umask(077); // who can open the sockets is root in the guest
 
     // Two VMs writing to one image corrupt it.
     int lock = open(disk, O_RDWR | O_CLOEXEC);
@@ -174,6 +181,10 @@ int main(int argc, char **argv) {
     CHECK(krun_add_vsock_port2(ctx, VSOCK_WULKAN_PORT, VSOCK_WULKAN_SOCK, true));
     unlink(VSOCK_RDP_SOCK);
     CHECK(krun_add_vsock_port2(ctx, VSOCK_RDP_PORT, VSOCK_RDP_SOCK, true));
+    unlink(VSOCK_SSH_SOCK);
+    CHECK(krun_add_vsock_port2(ctx, VSOCK_SSH_PORT, VSOCK_SSH_SOCK, true));
+    unlink(VSOCK_USB_SOCK);
+    CHECK(krun_add_vsock_port2(ctx, VSOCK_USB_PORT, VSOCK_USB_SOCK, true));
 
     const char *host_term = getenv("TERM");
     char term[128];

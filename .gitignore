@@ -1,4 +1,7 @@
 /vm
+/vm-usb
+/usb-test-microphone
+/vm.log
 /Image
 /*.img
 /*.img.tmp
