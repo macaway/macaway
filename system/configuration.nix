@@ -17,6 +17,10 @@
     "nix-command"
     "flakes"
   ];
+  # Builds use only the CPU time that the desktop leaves.
+  nix.daemonCPUSchedPolicy = "idle";
+  # As root, nix would build without the daemon, for example in nixos-rebuild.
+  environment.sessionVariables.NIX_REMOTE = "daemon";
 
   macaway = {
     enable = true;
