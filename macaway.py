@@ -118,6 +118,7 @@ def run(config):
                    config["disk"])
         wulkan = None
         ready = stopping = poweroff = False
+        clock = time.time() - time.monotonic()
         while vm.poll() is None:
             try:
                 if stopping:
@@ -132,6 +133,11 @@ def run(config):
                         if usb:
                             usb.stdin.write(b"\n")
                         print("the VM is up, `viewer` shows its desktop", flush=True)
+                    # monotonic() and the guest's clock stand still while the Mac sleeps.
+                    slept = time.time() - time.monotonic() - clock
+                    clock += slept
+                    if ready and slept > 2:
+                        start(*SSH, "date", "-s", f"@{time.time():.3f}")
                 time.sleep(1)
             except KeyboardInterrupt:
                 if stopping:
