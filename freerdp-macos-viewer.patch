@@ -45,7 +45,7 @@ index 54f6a05..d75094f 100644
  		{ sdl_win32_power_inhibit(flags); };
  		/* Starts watching the lock state while the user is at the session. */
 diff --git a/client/SDL/SDL3/sdl_context.cpp b/client/SDL/SDL3/sdl_context.cpp
-index 5587fef..412ac52 100644
+index 5587fef..5df9aec 100644
 --- a/client/SDL/SDL3/sdl_context.cpp
 +++ b/client/SDL/SDL3/sdl_context.cpp
 @@ -46,9 +46,11 @@
@@ -114,7 +114,7 @@ index 5587fef..412ac52 100644
  #if defined(_WIN32)
  	if (sdl::win32::touchpad::moveCursor(window, spos.x, spos.y))
  		return true;
-@@ -1726,7 +1738,15 @@ bool SdlContext::moveMouseTo(const SDL_FPoint& pos)
+@@ -1726,7 +1738,18 @@ bool SdlContext::moveMouseTo(const SDL_FPoint& pos)
  	/* In relative mode the warp only sets where SDL puts the cursor on release. */
  	SDL_WarpMouseInWindow(window, spos.x, spos.y);
  	/* In relative mode the cursor is only for show: held where the server's pointer is. */
@@ -123,15 +123,18 @@ index 5587fef..412ac52 100644
 +	{
 +		int x = 0;
 +		int y = 0;
++		/* On the edge of the screen the cursor brings up the Dock, even when the app hides it. */
++		const float inset = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) ? 2.0f : 0.0f;
 +		if (!drawsCursor() && SDL_GetWindowPosition(window, &x, &y))
-+			std::ignore = SDL_WarpMouseGlobal(static_cast<float>(x) + spos.x,
-+			                                  static_cast<float>(y) + spos.y);
++			std::ignore = SDL_WarpMouseGlobal(
++			    static_cast<float>(x) + std::min(std::max(spos.x, inset), static_cast<float>(w - 1) - inset),
++			    static_cast<float>(y) + std::min(std::max(spos.y, inset), static_cast<float>(h - 1) - inset));
 +	}
 +	else if (grabMouse())
  	{
  		const SDL_Rect r{ static_cast<int>(spos.x), static_cast<int>(spos.y), 1, 1 };
  		std::ignore = SDL_SetWindowMouseRect(window, &r);
-@@ -2211,8 +2231,9 @@ std::vector<SdlInputWindow> SdlContext::inputWindows(SDL_WindowID id, const SDL_
+@@ -2211,8 +2234,9 @@ std::vector<SdlInputWindow> SdlContext::inputWindows(SDL_WindowID id, const SDL_
  			continue;
  
  		auto input = inputWindowGeometry(window.window(), window.renderer());
@@ -143,7 +146,7 @@ index 5587fef..412ac52 100644
  		if ((window.renderer() || window.hasPresenter()) && useLocalScale())
  			input.scale = _localScale;
  		/* Without /multimon or /sdl-windows the single window is the only 'monitor': it shows the
-@@ -2238,7 +2259,11 @@ SDL_FPoint SdlContext::pixelToScreen(SDL_WindowID id, const SDL_FPoint& pos)
+@@ -2238,7 +2262,11 @@ SDL_FPoint SdlContext::pixelToScreen(SDL_WindowID id, const SDL_FPoint& pos)
  	}
  
  	if (w->hasPresenter())
@@ -156,7 +159,7 @@ index 5587fef..412ac52 100644
  
  	/* Ignore errors here, sometimes SDL has no renderer */
  	auto renderer = w->renderer();
-@@ -2555,7 +2580,7 @@ bool SdlContext::usesRenderThread() const
+@@ -2555,7 +2583,7 @@ bool SdlContext::usesRenderThread() const
  
  void SdlContext::requestRedraw()
  {
@@ -165,7 +168,7 @@ index 5587fef..412ac52 100644
  	_renderRedraw = true;
  	if (_renderWake)
  		(void)SetEvent(_renderWake);
-@@ -2564,7 +2589,7 @@ void SdlContext::requestRedraw()
+@@ -2564,7 +2592,7 @@ void SdlContext::requestRedraw()
  
  void SdlContext::startRenderThread()
  {
@@ -174,7 +177,7 @@ index 5587fef..412ac52 100644
  	if (_renderThread.joinable() || _windows.empty())
  		return;
  	for (const auto& window : _windows)
-@@ -2592,7 +2617,7 @@ void SdlContext::startRenderThread()
+@@ -2592,7 +2620,7 @@ void SdlContext::startRenderThread()
  
  void SdlContext::stopRenderThread()
  {
@@ -183,7 +186,7 @@ index 5587fef..412ac52 100644
  	if (!_renderThread.joinable())
  		return;
  	/* Updates queued from here on go to the SDL thread again, which may draw
-@@ -2606,7 +2631,7 @@ void SdlContext::stopRenderThread()
+@@ -2606,7 +2634,7 @@ void SdlContext::stopRenderThread()
  
  void SdlContext::renderThreadMain()
  {
@@ -192,7 +195,7 @@ index 5587fef..412ac52 100644
  	std::vector<HANDLE> handles;
  	std::vector<SdlWindow*> waiting;
  	/* Uploads happened whose superseded gfxredir buffers are not acked yet,
-@@ -3056,10 +3081,13 @@ void SdlContext::gfxRedirDropPool(UINT64 poolId)
+@@ -3056,10 +3084,13 @@ void SdlContext::gfxRedirDropPool(UINT64 poolId)
  void SdlContext::vailOpen(WwDisplayClientContext* ww)
  {
  	WINPR_ASSERT(ww);
@@ -208,7 +211,7 @@ index 5587fef..412ac52 100644
  
  	ww->custom = this;
  	ww->VailTarget = [](WwDisplayClientContext* context, UINT16 monitor, UINT32 generation,
-@@ -3096,13 +3124,20 @@ void SdlContext::vailOpen(WwDisplayClientContext* ww)
+@@ -3096,13 +3127,20 @@ void SdlContext::vailOpen(WwDisplayClientContext* ww)
  void SdlContext::cursorOpen(WwDisplayClientContext* ww)
  {
  	WINPR_ASSERT(ww);
@@ -231,7 +234,7 @@ index 5587fef..412ac52 100644
  		return;
  	}
  
-@@ -3129,7 +3164,7 @@ bool SdlContext::setDrawCursor(bool on)
+@@ -3129,7 +3167,7 @@ bool SdlContext::setDrawCursor(bool on)
  {
  	if (on == _drawCursor)
  		return true;
@@ -240,7 +243,7 @@ index 5587fef..412ac52 100644
  	if (!on)
  		setDrawnCursorImage(nullptr, {});
  	_drawCursor = on;
-@@ -3183,7 +3218,7 @@ void SdlContext::cursorPosition(UINT16 monitor, INT32 x, INT32 y, UINT32 flags)
+@@ -3183,7 +3221,7 @@ void SdlContext::cursorPosition(UINT16 monitor, INT32 x, INT32 y, UINT32 flags)
  
  void SdlContext::wakeRenderThread()
  {
@@ -249,7 +252,7 @@ index 5587fef..412ac52 100644
  	if (_renderWake)
  		(void)SetEvent(_renderWake);
  #endif
-@@ -3677,7 +3712,7 @@ int64_t SdlContext::monitorId(uint32_t index) const
+@@ -3677,7 +3715,7 @@ int64_t SdlContext::monitorId(uint32_t index) const
  
  bool SdlContext::pushUpdate(std::vector<SDL_Rect>&& rects)
  {
@@ -258,7 +261,7 @@ index 5587fef..412ac52 100644
  	/* The render thread takes it from here; no event for the SDL thread. */
  	if (_renderActive)
  	{
-@@ -3874,7 +3909,7 @@ void SdlContext::hideNotification(Uint32 serial)
+@@ -3874,7 +3912,7 @@ void SdlContext::hideNotification(Uint32 serial)
  
  void SdlContext::notifyUploadPath(int path)
  {
@@ -267,7 +270,7 @@ index 5587fef..412ac52 100644
  	/* Every window reports its own change; tell the user once. */
  	if (path == _uploadPath)
  		return;
-@@ -3894,7 +3929,7 @@ void SdlContext::notifyUploadPath(int path)
+@@ -3894,7 +3932,7 @@ void SdlContext::notifyUploadPath(int path)
  			text = "GPU sharing over VAIL,\ncopied from the other GPU through system memory";
  			break;
  		case Path::host:
