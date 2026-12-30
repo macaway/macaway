@@ -209,6 +209,7 @@
               ./patches/mesa-kosmickrisp-deep-3d-images.patch
               ./patches/mesa-kosmickrisp-integer-targets.patch
               ./patches/mesa-kosmickrisp-restore-push-descriptors.patch
+              ./patches/mesa-kosmickrisp-out-of-memory.patch
             ];
             mesonFlags = old.mesonFlags ++ [
               "-Dopengl=false"
