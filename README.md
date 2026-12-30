@@ -1,4 +1,4 @@
-# workvm
+# macaway
 
 A small NixOS 26.11 VM on [libkrun](https://github.com/libkrun/libkrun) for aarch64 Linux hosts with `/dev/kvm` and Macs with Apple Silicon. It has 4 CPUs, 4 GiB of memory, a preallocated XFS root disk, the console on your terminal, vsock, and networking through passt (gvproxy on macOS).
 
@@ -24,7 +24,7 @@ The disk keeps its changes between runs. Delete `nixos.img` to start over, and s
 It is SSH over vsock, through the socket `vsock-ssh.sock`. sshd does not listen on the network. It asks for no password, because only your user can open the socket. For `scp`, port forwarding, or an editor, add the VM to `~/.ssh/config`:
 
 ```
-Host workvm
+Host macaway
   User root
   ProxyCommand nc -U /path/to/workvm/vsock-ssh.sock
   StrictHostKeyChecking no
@@ -60,11 +60,11 @@ truncate -s 8G nixos.img                                         # room to grow,
 The programs for the Mac are in the flake's default package:
 
 ```sh
-nix build                          # workvm, vm, vm-shell, vm-usb, wulkan-host and viewer in result/bin
-result/bin/workvm workvm.json      # or without the first step: nix run . -- workvm.json
+nix build                          # macaway, vm, vm-shell, vm-usb, wulkan-host and viewer in result/bin
+result/bin/macaway macaway.json    # or without the first step: nix run . -- macaway.json
 ```
 
-They need no `nix develop`, and work with the VM in the current directory. After you change their source, run `nix build` again. On Linux, the same package has all but `workvm` and `viewer`.
+They need no `nix develop`, and work with the VM in the current directory. After you change their source, run `nix build` again. On Linux, the same package has all but `macaway` and `viewer`.
 
 `nix develop` and `make run` also work on a Mac, with the kernel and the memory for wulkan as variables:
 
@@ -76,9 +76,9 @@ Without `VM_KERNEL`, the VM boots libkrun's kernel. `VM_POOL` is the memory for 
 
 `nix develop .#kernel` and `make test` are Linux-only so far.
 
-### workvm
+### macaway
 
-`workvm` starts the VM with `wulkan-host` (described below), and `vm-usb` for each USB device. It reads its settings from a JSON file:
+`macaway` starts the VM with `wulkan-host` (described below), and `vm-usb` for each USB device. It reads its settings from a JSON file:
 
 ```json
 {
@@ -91,7 +91,7 @@ Without `VM_KERNEL`, the VM boots libkrun's kernel. `VM_POOL` is the memory for 
 
 - `Image`, the disk, and the VM's sockets are in the directory of the JSON file. All settings but `disk` are optional.
 - With USB devices, it asks for your `sudo` password once, at the start. A device can be plugged in later, or again.
-- To see the desktop, run `result/bin/viewer` in the directory of the VM once `workvm` says that the VM is up. Closing the viewer leaves the VM running.
+- To see the desktop, run `result/bin/viewer` in the directory of the VM once `macaway` says that the VM is up. Closing the viewer leaves the VM running.
 - Ctrl-C shuts the VM down, a second Ctrl-C kills it.
 - It runs `vm --no-terminal`, which drops the output of the VM's console. To see why a VM does not boot, start it with `make run`, as above.
 
@@ -101,20 +101,20 @@ Without `VM_KERNEL`, the VM boots libkrun's kernel. `VM_POOL` is the memory for 
 
 This repository has two flakes:
 
-- The workvm flake in the root has the programs for the host, the kernel, and the NixOS module `nixosModules.default` (`nixos.nix`), which has what every guest needs: the disk, vsock, USB, and wulkan with the macaway session (`macaway/`).
+- The macaway flake in the root has the programs for the host, the kernel, and the NixOS module `nixosModules.default` (`nixos.nix`), which has what every guest needs: the disk, vsock, USB, and wulkan with the macaway session (`macaway/`).
 - The system flake in `system/` imports that module. `system/configuration.nix` has the rest: GNOME, programs, and users.
 
 The patches of this project are in `patches/`, named after the program that they change. `patches/weaselway/` has the copies from weaselway.
 
-The image has `system/` as `/etc/nixos`, with a copy of the workvm flake in `/etc/nixos/workvm`. To change the system, edit `/etc/nixos/configuration.nix` in the VM and rebuild:
+The image has `system/` as `/etc/nixos`, with a copy of the macaway flake in `/etc/nixos/macaway`. To change the system, edit `/etc/nixos/configuration.nix` in the VM and rebuild:
 
 ```sh
 nixos-rebuild switch --flake /etc/nixos
 ```
 
-Without changes, this builds and downloads nothing. To update nixpkgs, run `nix flake update workvm/nixpkgs` in `/etc/nixos` first. If you replace `/etc/nixos/workvm` with a newer copy, run `nix flake update` to use the versions in its `flake.lock`.
+Without changes, this builds and downloads nothing. To update nixpkgs, run `nix flake update macaway/nixpkgs` in `/etc/nixos` first. If you replace `/etc/nixos/macaway` with a newer copy, run `nix flake update` to use the versions in its `flake.lock`.
 
-Changes in the VM and changes on the host are separate: an existing `nixos.img` does not pick up edits to `system/` on the host. In the VM, `/etc/nixos/workvm/system` is only part of the copy, and edits there have no effect.
+Changes in the VM and changes on the host are separate: an existing `nixos.img` does not pick up edits to `system/` on the host. In the VM, `/etc/nixos/macaway/system` is only part of the copy, and edits there have no effect.
 
 The host provides the kernel (see below), so the NixOS `boot.kernel*` options have no effect. The VM runs `/init` on the disk as PID 1, which is a link to the current system profile.
 

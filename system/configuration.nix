@@ -1,4 +1,4 @@
-# The choices of this system: desktop, programs, and users. The workvm module
+# The choices of this system: desktop, programs, and users. The macaway module
 # has what every guest needs.
 {
   pkgs,
@@ -9,9 +9,9 @@
   imports = [ "${modulesPath}/profiles/minimal.nix" ];
 
   # The disk image gets this directory as /etc/nixos.
-  workvm.configPath = ./.;
+  macaway.configPath = ./.;
 
-  networking.hostName = "workvm";
+  networking.hostName = "macaway";
   system.stateVersion = "26.11";
   nix.settings.experimental-features = [
     "nix-command"

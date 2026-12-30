@@ -41,13 +41,13 @@
         withNet = true;
       };
       # The system that the image contains, which is a flake of its own.
-      system-flake = (import ./system/flake.nix).outputs { workvm = self; };
-      nixos = system-flake.nixosConfigurations.workvm;
+      system-flake = (import ./system/flake.nix).outputs { macaway = self; };
+      nixos = system-flake.nixosConfigurations.macaway;
 
       # A minimal kernel for libkrun with module support, see kernel.config.
       upstream = pkgs.linuxKernel.kernels.linux_7_4;
       kernelConfig = pkgs.stdenv.mkDerivation {
-        name = "workvm-kernel.config";
+        name = "macaway-kernel.config";
         inherit (upstream) src;
         nativeBuildInputs = [
           pkgs.flex
@@ -315,13 +315,13 @@
         inherit kernel;
         wulkan-host = wulkan-host pkgs;
         # What a VM needs: copy both files next to each other.
-        guest = pkgs.linkFarm "workvm-guest" {
+        guest = pkgs.linkFarm "macaway-guest" {
           "nixos.img" = nixos.config.system.build.disk;
           "Image" = "${kernel}/Image";
         };
         # The programs for the host.
         default = pkgs.symlinkJoin {
-          name = "workvm";
+          name = "macaway";
           paths = [
             (wulkan-host pkgs)
             (vm-tools pkgs {
@@ -339,9 +339,9 @@
         inherit kosmickrisp viewer;
         wulkan-host = darwin-wulkan-host;
         default = darwin.symlinkJoin {
-          name = "workvm";
+          name = "macaway";
           paths = [
-            (darwin.writeScriptBin "workvm" ("#!${darwin.python3}/bin/python3\n" + builtins.readFile ./workvm.py))
+            (darwin.writeScriptBin "macaway" ("#!${darwin.python3}/bin/python3\n" + builtins.readFile ./macaway.py))
             viewer
             darwin-wulkan-host
             (vm-tools darwin {
@@ -350,7 +350,7 @@
               path = [ darwin.gvproxy ];
             })
           ];
-          meta.mainProgram = "workvm";
+          meta.mainProgram = "macaway";
         };
       };
 

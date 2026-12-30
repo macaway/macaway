@@ -1,17 +1,17 @@
 # The system in the VM. On its disk, this directory is /etc/nixos, with a copy
-# of the workvm flake in /etc/nixos/workvm. The flake in the parent directory
-# calls these outputs with itself as `workvm` to build the disk.
+# of the macaway flake in /etc/nixos/macaway. The flake in the parent directory
+# calls these outputs with itself as `macaway` to build the disk.
 {
-  description = "The NixOS system in the workvm VM";
+  description = "The NixOS system in the macaway VM";
 
-  inputs.workvm.url = "path:./workvm";
+  inputs.macaway.url = "path:./macaway";
 
   outputs =
-    { workvm, ... }:
+    { macaway, ... }:
     {
-      nixosConfigurations.workvm = workvm.inputs.nixpkgs.lib.nixosSystem {
+      nixosConfigurations.macaway = macaway.inputs.nixpkgs.lib.nixosSystem {
         modules = [
-          workvm.nixosModules.default
+          macaway.nixosModules.default
           ./configuration.nix
         ];
       };

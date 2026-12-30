@@ -155,7 +155,7 @@ def run(config):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("config", nargs="?", help="JSON file with the settings, see workvm.json")
+    group.add_argument("config", nargs="?", help="JSON file with the settings, see macaway.json")
     group.add_argument("--share-usb", nargs="+", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.share_usb:

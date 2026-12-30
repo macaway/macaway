@@ -24,11 +24,11 @@ in
 {
   imports = [ ./macaway/module.nix ];
 
-  options.workvm.configPath = lib.mkOption {
+  options.macaway.configPath = lib.mkOption {
     type = lib.types.path;
     description = ''
       Directory with the system's flake, for /etc/nixos on the disk image. The
-      image also gets a copy of the workvm flake in /etc/nixos/workvm.
+      image also gets a copy of the macaway flake in /etc/nixos/macaway.
     '';
   };
 
@@ -154,10 +154,10 @@ in
           ln -s ${toplevel} root/nix/var/nix/profiles/system-1-link
           ln -s system-1-link root/nix/var/nix/profiles/system
           ln -s /nix/var/nix/profiles/system/init root/init
-          cp -r ${config.workvm.configPath} root/etc/nixos
+          cp -r ${config.macaway.configPath} root/etc/nixos
           chmod -R u+w root/etc/nixos
-          cp -rT ${self} root/etc/nixos/workvm
-          chmod -R u+w root/etc/nixos/workvm
+          cp -rT ${self} root/etc/nixos/macaway
+          chmod -R u+w root/etc/nixos/macaway
           touch root/etc/NIXOS
 
           # Some room for the XFS metadata and log, and for the first boot.
