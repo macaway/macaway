@@ -55,16 +55,16 @@ index 2fb0d70..a3a4275 100644
 +
 +/* 2D views of 3D images use a 2D array texture on the same memory. The number
 + * of levels of a 2D array texture only depends on its width and height, so it
-+ * cannot have all levels of a deep image. Without them, the layers of a small
-+ * texture are also closer together, and then it cannot be used at all. */
++ * cannot have all levels of a deep image. Even with few levels, the layers of
++ * such a texture can be closer together, and then it cannot be used at all. */
 +static void
 +kk_image_layout_calc_array_levels(const struct kk_device *dev,
 +                                  struct kk_image_layout *layout)
 +{
-+   uint8_t max_levels =
-+      util_logbase2(MAX2(layout->width_px, layout->height_px)) + 1;
++   const uint32_t size_px = MAX2(layout->width_px, layout->height_px);
 +   layout->array_levels = layout->levels;
-+   if (layout->type != MTL_TEXTURE_TYPE_3D || layout->levels <= max_levels ||
++   if (layout->type != MTL_TEXTURE_TYPE_3D || layout->levels == 1 ||
++       layout->depth_px <= size_px ||
 +       !(layout->create_flags & (VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT |
 +                                 VK_IMAGE_CREATE_2D_VIEW_COMPATIBLE_BIT_EXT)))
 +      return;
@@ -76,14 +76,14 @@ index 2fb0d70..a3a4275 100644
 +   array_layout.type = MTL_TEXTURE_TYPE_2D_ARRAY;
 +   array_layout.layers = layout->depth_px;
 +   array_layout.depth_px = 1u;
-+   array_layout.levels = max_levels;
++   array_layout.levels = MIN2(layout->levels, util_logbase2(size_px) + 1);
 +
 +   uint64_t size_B, array_size_B;
 +   mtl_heap_texture_size_and_align_with_descriptor(dev->mtl_handle, layout,
 +                                                   &size_B, NULL);
 +   mtl_heap_texture_size_and_align_with_descriptor(
 +      dev->mtl_handle, &array_layout, &array_size_B, NULL);
-+   layout->array_levels = size_B == array_size_B ? max_levels : 0;
++   layout->array_levels = size_B == array_size_B ? array_layout.levels : 0;
 +}
 +
  static void
