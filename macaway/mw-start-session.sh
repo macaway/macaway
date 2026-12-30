@@ -6,9 +6,9 @@
 # serves them to the viewer on the host.
 #
 # The native backend wants what a display manager normally provides: a logind
-# session on seat0 that owns the devices. So the session runs in a transient
-# system unit with a PAM session, not under the user manager, and starting it
-# takes sudo.
+# session on seat0 that owns the devices. So the session is the system unit
+# macaway-session with a PAM session, see module.nix. The unit runs this script
+# again, as `mw-start-session run`.
 #
 # Usage: mw-start-session [SESSION] [-- arguments]
 #        mw-start-session stop
@@ -22,9 +22,13 @@
 #                compositor with a KMS backend (sway, weston, Hyprland, ...).
 #                A script of your own that ends in `exec <compositor>`.
 #
-# Without SESSION it is $MACAWAY_DEFAULT_SESSION, or gnome.
+# Without SESSION it is $MACAWAY_DEFAULT_SESSION, or gnome. While the
+# user stays logged in, a display that comes back gets the last choice again.
 
-UNIT=macaway-session
+UNIT=macaway-session.service
+XDG_RUNTIME_DIR="/run/user/$(id -u)"
+export XDG_RUNTIME_DIR
+CHOICE="${XDG_RUNTIME_DIR}/macaway-session" # MACAWAY_SESSION_ENV and the arguments
 
 usage() {
     cat >&2 <<USAGE
@@ -33,6 +37,18 @@ usage: mw-start-session [gnome|gnome-shell|plasma|kwin|custom] [-- arguments]
 USAGE
     exit 1
 }
+
+RUN=
+if [ "${1:-}" = run ]; then
+    RUN=1
+    shift
+    if [ -e "${CHOICE}" ]; then
+        mapfile -d '' -t ARGUMENTS < "${CHOICE}"
+        MACAWAY_SESSION_ENV="${ARGUMENTS[0]}"
+        set -- "${ARGUMENTS[@]:1}"
+    fi
+fi
+ARGUMENTS=("$@")
 
 SESSION="${MACAWAY_DEFAULT_SESSION:-gnome}"
 if [ $# -gt 0 ] && [ "$1" != "--" ]; then
@@ -44,7 +60,7 @@ fi
 DESKTOP=
 case "${SESSION}" in
     stop)
-        exec sudo systemctl stop "${UNIT}.service"
+        exec systemctl stop "${UNIT}"
         ;;
     gnome)
         COMMAND=(gnome-session "$@")
@@ -71,34 +87,6 @@ case "${SESSION}" in
         ;;
 esac
 
-# The session of a display that went away can still be stopping.
-for _ in $(seq 100); do
-    STATE="$(systemctl is-active "${UNIT}.service" || true)"
-    [ "${STATE}" = deactivating ] || break
-    sleep 0.3
-done
-if [ "${STATE}" != inactive ] && [ "${STATE}" != failed ]; then
-    echo "error: a session is ${STATE} already; stop it with: mw-start-session stop" >&2
-    exit 1
-fi
-
-CARD="$(echo /sys/devices/platform/wulkan.*/drm/card*)"
-if [ ! -d "${CARD}" ]; then
-    echo "error: no wulkan display -- is wulkan-host running on the host? (systemctl status wulkand)" >&2
-    exit 1
-fi
-CARD="dev-dri-$(basename "${CARD}").device"
-
-# A compositor leaves its sockets' names in the user manager's environment when
-# it goes. The next one is started by the user manager and would take them to
-# mean that it is to run nested, in a compositor that is no longer there.
-XDG_RUNTIME_DIR="/run/user/$(id -u)"
-export XDG_RUNTIME_DIR
-systemctl --user unset-environment WAYLAND_DISPLAY DISPLAY GNOME_SETUP_DISPLAY \
-    XDG_CURRENT_DESKTOP 2>/dev/null || true
-
-# The unit starts with a clean environment, so resolve the command here, where
-# PATH is the user's.
 if ! command -v "${COMMAND[0]}" > /dev/null; then
     echo "error: ${COMMAND[0]} is not installed" >&2
     if [ "${SESSION}" = custom ]; then
@@ -106,55 +94,40 @@ if ! command -v "${COMMAND[0]}" > /dev/null; then
     fi
     exit 1
 fi
-COMMAND[0]="$(command -v "${COMMAND[0]}")"
 
-PROPERTIES=(
-    --property="User=$(id -un)"
-    --property=PAMName=login
-    # The session ends with its display.
-    --property="BindsTo=${CARD}"
-    --property="After=${CARD}"
-    # As a display manager would do after a logout.
-    --property=Restart=always
-    --property=RestartSec=2
-    --property=Environment=XDG_SESSION_TYPE=wayland
-    --property=Environment=XDG_SESSION_CLASS=user
-    --property=Environment=XDG_SEAT=seat0
-    --property=Environment=XDG_VTNR=1
-    --property=TTYPath=/dev/tty1
-    --property=TTYReset=yes
-    --property=TTYVHangup=yes
-    --property=StandardInput=tty
-    --property=StandardOutput=journal
-    --property=StandardError=journal
-    --property=UtmpIdentifier=tty1
-    --property=UtmpMode=user
+if [ -n "${RUN}" ]; then
+    # A compositor leaves its sockets' names in the user manager's environment
+    # when it goes. The next one is started by the user manager and would take
+    # them to mean that it is to run nested, in a compositor that is no longer
+    # there.
+    systemctl --user unset-environment WAYLAND_DISPLAY DISPLAY GNOME_SETUP_DISPLAY \
+        XDG_CURRENT_DESKTOP 2>/dev/null || true
     # The user manager's bus, which pam_systemd starts with the session, so
     # that services started from the session land on the same one.
-    --property="Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=${XDG_RUNTIME_DIR}/bus"
-    # As on user@.service, for a bare KWin.
-    --property=LimitRTPRIO=1
-    --setenv="PATH=${PATH}"
-)
-if [ -n "${DESKTOP}" ]; then
-    PROPERTIES+=(--property="Environment=XDG_CURRENT_DESKTOP=${DESKTOP}")
+    export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus"
+    if [ -n "${DESKTOP}" ]; then
+        export XDG_CURRENT_DESKTOP="${DESKTOP}"
+    fi
+    # Extra variables for the session, space separated, for debugging:
+    #   MACAWAY_SESSION_ENV="QT_LOGGING_RULES=kwin_*.debug=true" mw-start-session kwin
+    for ASSIGNMENT in ${MACAWAY_SESSION_ENV:-}; do
+        export "${ASSIGNMENT?}"
+    done
+    exec "${COMMAND[@]}"
 fi
-if [ -n "${XDG_DATA_DIRS:-}" ]; then
-    PROPERTIES+=(--setenv="XDG_DATA_DIRS=${XDG_DATA_DIRS}")
+
+STATE="$(systemctl is-active "${UNIT}" || true)"
+if [ "${STATE}" = active ] || [ "${STATE}" = activating ]; then
+    echo "error: a session is ${STATE} already; stop it with: mw-start-session stop" >&2
+    exit 1
 fi
-# Extra variables for the session, space separated, for debugging:
-#   MACAWAY_SESSION_ENV="QT_LOGGING_RULES=kwin_*.debug=true" mw-start-session kwin
-for ASSIGNMENT in ${MACAWAY_SESSION_ENV:-}; do
-    PROPERTIES+=(--property="Environment=${ASSIGNMENT}")
-done
+if ! systemctl --quiet is-active dev-macaway.device; then
+    echo "error: no wulkan display -- is wulkan-host running on the host? (systemctl status wulkand)" >&2
+    exit 1
+fi
 
-# A previous run that failed leaves the unit behind in failed state.
-sudo systemctl reset-failed "${UNIT}.service" 2>/dev/null || true
-
-sudo systemd-run --unit="${UNIT}" --collect \
-    --quiet --description="Macaway session (${SESSION})" \
-    "${PROPERTIES[@]}" \
-    -- "${COMMAND[@]}"
+printf '%s\0' "${MACAWAY_SESSION_ENV:-}" "${ARGUMENTS[@]}" > "${CHOICE}"
+systemctl start "${UNIT}"
 
 cat <<MSG
 The ${SESSION} session starts. Show it on the host with: viewer

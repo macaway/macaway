@@ -186,7 +186,7 @@ wulkan-dmabuf-test       # two processes share images
 
 ### Desktop
 
-Once `wulkan-host` connects, the guest starts a GNOME session of the user `user` on the virtual display. If the session ends, it starts again, and `sudo` needs no password. On a Mac, `viewer` shows it:
+Once `wulkan-host` connects, the guest starts a GNOME session of the user `user` on the virtual display. If the session ends, it starts again, and `sudo` needs no password. After the Mac slept, `macaway` sets the guest's clock. On a Mac, `viewer` shows it:
 
 ```sh
 viewer        # host terminal 3, also in `nix develop`, in the directory where the VM runs
@@ -231,6 +231,8 @@ To change the session, set `macaway.session` in `/etc/nixos/configuration.nix`, 
 mw-start-session stop
 mw-start-session gnome-shell   # or gnome, plasma, kwin, custom
 ```
+
+The session is the system service `macaway-session`, which starts when the display appears. The user may start and stop it without `sudo`.
 
 `custom` starts the program `custom-macaway-session`, for example a script that ends in `exec sway`. Plasma needs `services.desktopManager.plasma6.enable`.
 

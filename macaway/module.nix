@@ -97,6 +97,8 @@ in
           wantedBy = [ "multi-user.target" ];
           # Only the flake's kernel can load modules.
           unitConfig.ConditionKernelVersion = ">=7.4";
+          # A restart takes the display away, and with it the session.
+          restartIfChanged = false;
           serviceConfig = {
             ExecStartPre = pkgs.writeShellScript "load-wulkan" ''
               [ -e /sys/module/wulkan ] || ${pkgs.kmod}/bin/insmod ${pkgs.macaway-wulkan}/lib/wulkan.ko
@@ -113,19 +115,67 @@ in
         services.udev.extraRules = ''
           KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", MODE="0660"
           SUBSYSTEM=="drm", KERNELS=="wulkan.*", MODE="0666"
-          SUBSYSTEM=="drm", KERNEL=="card[0-9]", KERNELS=="wulkan.*", TAG+="systemd"
+          SUBSYSTEM=="drm", KERNEL=="card[0-9]", KERNELS=="wulkan.*", TAG+="systemd", ENV{SYSTEMD_ALIAS}="/dev/macaway"
           ACTION=="add", SUBSYSTEM=="drm", KERNEL=="card[0-9]", KERNELS=="wulkan.*", ENV{SYSTEMD_WANTS}="macaway-autostart.service"
         '';
+        # Not the session itself: systemd would not start it while the session
+        # of the last display is still stopping.
         systemd.services.macaway-autostart = {
           description = "Start of the macaway session";
-          after = [ "systemd-user-sessions.service" ];
           serviceConfig = {
             Type = "oneshot";
-            User = cfg.user;
-            # A login shell, for the user's PATH.
-            ExecStart = "${pkgs.runtimeShell} -lc mw-start-session";
+            ExecStart = "${config.systemd.package}/bin/systemctl --no-block start macaway-session.service";
           };
         };
+        systemd.services.macaway-session = {
+          description = "Macaway session";
+          after = [
+            "systemd-user-sessions.service"
+            "dev-macaway.device"
+          ];
+          # The session ends with its display.
+          bindsTo = [ "dev-macaway.device" ];
+          unitConfig.StartLimitIntervalSec = 0;
+          restartIfChanged = false;
+          environment = {
+            # systemd's PATH for services would stay in front of the user's.
+            PATH = lib.mkForce null;
+            XDG_SESSION_TYPE = "wayland";
+            XDG_SESSION_CLASS = "user";
+            XDG_SEAT = "seat0";
+            XDG_VTNR = "1";
+          };
+          serviceConfig = {
+            User = cfg.user;
+            PAMName = "login";
+            # A login shell, for the user's PATH.
+            ExecStart = "${pkgs.runtimeShell} -lc 'exec mw-start-session run'";
+            # As a display manager would do after a logout.
+            Restart = "always";
+            RestartSec = 2;
+            TimeoutStopSec = 10;
+            TTYPath = "/dev/tty1";
+            TTYReset = true;
+            TTYVHangup = true;
+            StandardInput = "tty";
+            StandardOutput = "journal";
+            StandardError = "journal";
+            UtmpIdentifier = "tty1";
+            UtmpMode = "user";
+            # As on user@.service, for a bare KWin.
+            LimitRTPRIO = 1;
+          };
+        };
+        # For `mw-start-session`.
+        security.polkit.enable = true;
+        security.polkit.extraConfig = ''
+          polkit.addRule(function(action, subject) {
+            if (action.id == "org.freedesktop.systemd1.manage-units" &&
+                action.lookup("unit") == "macaway-session.service" &&
+                subject.user == "${cfg.user}")
+              return polkit.Result.YES;
+          });
+        '';
         # The session's virtual terminal, which is the active one after boot.
         systemd.services."autovt@tty1".enable = false;
 
