@@ -866,7 +866,7 @@ index c5657a0..dc1f42c 100644
        lib->handle = NULL;
     }
 diff --git a/src/venus/vkr_physical_device.c b/src/venus/vkr_physical_device.c
-index 567faa3..bb25f20 100644
+index 567faa3..47c133d 100644
 --- a/src/venus/vkr_physical_device.c
 +++ b/src/venus/vkr_physical_device.c
 @@ -6,11 +6,8 @@
@@ -1024,43 +1024,34 @@ index 567faa3..bb25f20 100644
        free(exts);
        return;
     }
-@@ -918,23 +925,6 @@ vkr_dispatch_vkGetPhysicalDeviceMemoryProperties(
+@@ -918,12 +925,12 @@ vkr_dispatch_vkGetPhysicalDeviceMemoryProperties(
     *args->pMemoryProperties = physical_dev->memory_properties;
  }
  
 -#ifdef _WIN32
--/*
++#ifdef VKR_POOL
+ /*
 - * No rendering in the 10 bit format with blue first. Scanout textures are
 - * D3D12's, which has only the one with red first, and Mesa's EGL lists a config
 - * of that only if the other order is missing. Compositors take their formats
 - * from those configs, and would stay at 8 bit.
-- */
--static VkFormatFeatureFlags
--vkr_hidden_features(VkFormat format)
--{
--   return format == VK_FORMAT_A2R10G10B10_UNORM_PACK32
--             ? VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
--                  VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT
--             : 0;
--}
--#endif
--
- static void
- vkr_dispatch_vkGetPhysicalDeviceFormatProperties(
-    UNUSED struct vn_dispatch_context *dispatch,
-@@ -947,11 +937,6 @@ vkr_dispatch_vkGetPhysicalDeviceFormatProperties(
-    vn_replace_vkGetPhysicalDeviceFormatProperties_args_handle(args);
++ * No rendering in the 10 bit format with blue first. Scanout surfaces have only
++ * the one with red first, and Mesa's EGL lists a config of that only if the
++ * other order is missing. Compositors take their formats from those configs,
++ * and would stay at 8 bit.
+  */
+ static VkFormatFeatureFlags
+ vkr_hidden_features(VkFormat format)
+@@ -948,7 +955,7 @@ vkr_dispatch_vkGetPhysicalDeviceFormatProperties(
     vk->GetPhysicalDeviceFormatProperties(args->physicalDevice, args->format,
                                           args->pFormatProperties);
--
--#ifdef _WIN32
--   args->pFormatProperties->linearTilingFeatures &= ~vkr_hidden_features(args->format);
--   args->pFormatProperties->optimalTilingFeatures &= ~vkr_hidden_features(args->format);
--#endif
- }
  
- static void
-@@ -995,18 +980,6 @@ vkr_dispatch_vkGetPhysicalDeviceFeatures2(
+-#ifdef _WIN32
++#ifdef VKR_POOL
+    args->pFormatProperties->linearTilingFeatures &= ~vkr_hidden_features(args->format);
+    args->pFormatProperties->optimalTilingFeatures &= ~vkr_hidden_features(args->format);
+ #endif
+@@ -995,18 +1002,6 @@ vkr_dispatch_vkGetPhysicalDeviceFeatures2(
  
     vn_replace_vkGetPhysicalDeviceFeatures2_args_handle(args);
     vk->GetPhysicalDeviceFeatures2(args->physicalDevice, args->pFeatures);
@@ -1079,7 +1070,7 @@ index 567faa3..bb25f20 100644
  }
  
  static void
-@@ -1058,8 +1031,8 @@ vkr_dispatch_vkGetPhysicalDeviceMemoryProperties2(
+@@ -1058,8 +1053,8 @@ vkr_dispatch_vkGetPhysicalDeviceMemoryProperties2(
     args->pMemoryProperties->memoryProperties = physical_dev->memory_properties;
  }
  
@@ -1090,7 +1081,7 @@ index 567faa3..bb25f20 100644
   * can import and export the memory as dma-buf.
   */
  static void
-@@ -1079,7 +1052,7 @@ vkr_is_modifier_list(const VkBaseOutStructure *s)
+@@ -1079,7 +1074,7 @@ vkr_is_modifier_list(const VkBaseOutStructure *s)
  }
  
  /* The private modifier means optimal tiling, LINEAR means linear tiling, and WK_SCANOUT
@@ -1099,7 +1090,7 @@ index 567faa3..bb25f20 100644
   */
  static void
  vkr_fill_modifier_list(const struct vkr_physical_device *physical_dev,
-@@ -1144,7 +1117,7 @@ vkr_dispatch_vkGetPhysicalDeviceFormatProperties2(
+@@ -1144,7 +1139,7 @@ vkr_dispatch_vkGetPhysicalDeviceFormatProperties2(
        vkr_physical_device_from_handle(args->physicalDevice);
     struct vn_physical_device_proc_table *vk = &physical_dev->proc_table;
  
@@ -1108,7 +1099,7 @@ index 567faa3..bb25f20 100644
     /* hide the modifier lists from the driver, but keep the order of the chain because
      * the reply encoder depends on it
      */
-@@ -1168,17 +1141,10 @@ vkr_dispatch_vkGetPhysicalDeviceFormatProperties2(
+@@ -1168,7 +1163,7 @@ vkr_dispatch_vkGetPhysicalDeviceFormatProperties2(
     vk->GetPhysicalDeviceFormatProperties2(args->physicalDevice, args->format,
                                            args->pFormatProperties);
  
@@ -1117,17 +1108,7 @@ index 567faa3..bb25f20 100644
     VkFormatProperties *props = &args->pFormatProperties->formatProperties;
     VkFormatProperties3 *props3 =
        vkr_find_struct(args->pFormatProperties->pNext, VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3);
--   const VkFormatFeatureFlags2 hidden = vkr_hidden_features(args->format);
--   props->linearTilingFeatures &= ~hidden;
--   props->optimalTilingFeatures &= ~hidden;
--   if (props3) {
--      props3->linearTilingFeatures &= ~hidden;
--      props3->optimalTilingFeatures &= ~hidden;
--   }
-    while (removed_count--) {
-       VkBaseOutStructure *list = removed[removed_count].list;
-       list->pNext = removed[removed_count].prev->pNext;
-@@ -1200,11 +1166,11 @@ vkr_dispatch_vkGetPhysicalDeviceImageFormatProperties2(
+@@ -1200,11 +1195,11 @@ vkr_dispatch_vkGetPhysicalDeviceImageFormatProperties2(
        vkr_physical_device_from_handle(args->physicalDevice);
     struct vn_physical_device_proc_table *vk = &physical_dev->proc_table;
  
@@ -1141,7 +1122,7 @@ index 567faa3..bb25f20 100644
     VkBaseInStructure *prev = vkr_find_prev_struct(
        info, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_DRM_FORMAT_MODIFIER_INFO_EXT);
     if (prev) {
-@@ -1213,8 +1179,7 @@ vkr_dispatch_vkGetPhysicalDeviceImageFormatProperties2(
+@@ -1213,8 +1208,7 @@ vkr_dispatch_vkGetPhysicalDeviceImageFormatProperties2(
        scanout = mod->drmFormatModifier == DRM_FORMAT_MOD_WK_SCANOUT;
        if (info->format > VK_FORMAT_E5B9G9R9_UFLOAT_PACK32 ||
            (scanout ? !vkr_format_can_scanout(info->format) ||
@@ -1151,7 +1132,7 @@ index 567faa3..bb25f20 100644
                     : mod->drmFormatModifier != DRM_FORMAT_MOD_LINEAR &&
                          mod->drmFormatModifier != physical_dev->private_modifier)) {
           args->ret = VK_ERROR_FORMAT_NOT_SUPPORTED;
-@@ -1230,22 +1195,25 @@ vkr_dispatch_vkGetPhysicalDeviceImageFormatProperties2(
+@@ -1230,22 +1224,25 @@ vkr_dispatch_vkGetPhysicalDeviceImageFormatProperties2(
     if (ext && ext->handleType)
        ext->handleType = info->tiling == VK_IMAGE_TILING_LINEAR
                             ? VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT
@@ -1181,7 +1162,7 @@ index 567faa3..bb25f20 100644
        VkImageFormatProperties *props = &args->pImageFormatProperties->imageFormatProperties;
        props->maxMipLevels = 1;
        props->maxArrayLayers = 1;
-@@ -1277,7 +1245,7 @@ vkr_dispatch_vkGetPhysicalDeviceExternalBufferProperties(
+@@ -1277,7 +1274,7 @@ vkr_dispatch_vkGetPhysicalDeviceExternalBufferProperties(
        vkr_physical_device_from_handle(args->physicalDevice);
     struct vn_physical_device_proc_table *vk = &physical_dev->proc_table;
  
@@ -1190,7 +1171,7 @@ index 567faa3..bb25f20 100644
     ((VkPhysicalDeviceExternalBufferInfo *)args->pExternalBufferInfo)->handleType =
        VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT;
  #endif
-@@ -1286,7 +1254,7 @@ vkr_dispatch_vkGetPhysicalDeviceExternalBufferProperties(
+@@ -1286,7 +1283,7 @@ vkr_dispatch_vkGetPhysicalDeviceExternalBufferProperties(
     vk->GetPhysicalDeviceExternalBufferProperties(
        args->physicalDevice, args->pExternalBufferInfo, args->pExternalBufferProperties);
  

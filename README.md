@@ -118,7 +118,7 @@ viewer        # host terminal 3, also in `nix develop`, in the directory where t
 - The Mac stays awake while a program in the guest asks for that, for example a video player.
 - If the VM or `wulkan-host` restarts, the viewer connects again.
 
-The viewer is the SDL client of [weaselway's FreeRDP](https://github.com/weaselway/freerdp) plus `freerdp-macos-viewer.patch`, which draws with Metal. `viewer` passes its arguments on to it, for example `/w:2560 /h:1440`. HDR works only on Windows so far.
+The viewer is the SDL client of [weaselway's FreeRDP](https://github.com/weaselway/freerdp) plus `freerdp-macos-viewer.patch`, which draws with Metal. `viewer` passes its arguments on to it, for example `/w:2560 /h:1440`. If the Mac's screen is in HDR mode, the guest's display supports HDR too. Turn it on in GNOME's Settings under Displays. With `/hdr:always`, it also works on other screens, tone mapped by the viewer.
 
 The pictures reach the Mac's screen without a copy:
 

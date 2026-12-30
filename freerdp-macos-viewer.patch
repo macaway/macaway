@@ -1,18 +1,20 @@
 diff --git a/client/SDL/SDL3/CMakeLists.txt b/client/SDL/SDL3/CMakeLists.txt
-index 56af58fd0..5de50cd7f 100644
+index 56af58fd0..338482a2a 100644
 --- a/client/SDL/SDL3/CMakeLists.txt
 +++ b/client/SDL/SDL3/CMakeLists.txt
-@@ -140,7 +140,17 @@ if(WIN32)
+@@ -140,7 +140,19 @@ if(WIN32)
    list(APPEND SRCS sdl_win32_power.hpp sdl_win32_power.cpp)
    list(APPEND SRCS sdl_win32_vail.hpp sdl_win32_vail.cpp)
    list(APPEND SRCS sdl_d3d11_presenter.hpp sdl_d3d11_presenter.cpp)
 +  list(APPEND SRCS sdl_text_canvas.hpp sdl_win32_text_canvas.cpp)
    list(APPEND LIBS hid d3d11 d3d12 dxgi)
 +elseif(APPLE)
-+  set(MAC_SRCS sdl_metal_presenter.mm sdl_mac_vblank.mm sdl_mac_text_canvas.mm)
++  set(MAC_SRCS sdl_metal_presenter.mm sdl_mac_vblank.mm sdl_mac_text_canvas.mm
++               sdl_mac_hdr_info.mm)
 +  set_source_files_properties(${MAC_SRCS} PROPERTIES COMPILE_OPTIONS -fobjc-arc)
 +  list(APPEND SRCS sdl_d3d11_presenter.hpp sdl_text_canvas.hpp ${MAC_SRCS})
 +  list(APPEND SRCS sdl_win32_vblank.hpp sdl_win32_vblank.cpp)
++  list(APPEND SRCS sdl_win32_refresh_rate.hpp)
 +  list(APPEND SRCS sdl_win32_power.hpp sdl_mac_power.cpp)
 +  foreach(_framework Cocoa CoreText CoreVideo IOKit IOSurface Metal QuartzCore)
 +    list(APPEND LIBS "-framework ${_framework}")
@@ -43,7 +45,7 @@ index 54f6a0524..d75094f95 100644
  		{ sdl_win32_power_inhibit(flags); };
  		/* Starts watching the lock state while the user is at the session. */
 diff --git a/client/SDL/SDL3/sdl_context.cpp b/client/SDL/SDL3/sdl_context.cpp
-index 5587feff8..265c8a30c 100644
+index 5587feff8..e081c9eeb 100644
 --- a/client/SDL/SDL3/sdl_context.cpp
 +++ b/client/SDL/SDL3/sdl_context.cpp
 @@ -46,9 +46,11 @@
@@ -70,6 +72,15 @@ index 5587feff8..265c8a30c 100644
  	_args.push_back({ sdl_zero_copy, COMMAND_LINE_VALUE_BOOL, nullptr, BoolValueFalse, nullptr, -1,
  	                  nullptr,
  	                  "Presenter copies gfxredir frames on the GPU with Direct3D 12 (Windows), "
+@@ -135,7 +137,7 @@ SdlContext::SdlContext(rdpContext* context)
+ 	                  nullptr, -1, nullptr,
+ 	                  "Offer HDR to the server while the monitor has HDR on (auto), always, and "
+ 	                  "tone map its frames to SDR while the monitor has HDR off (always) or in any "
+-	                  "case (tonemap), or never (off) (Windows, needs the presenter and "
++	                  "case (tonemap), or never (off) (needs the presenter and "
+ 	                  "weaselwayd)" });
+ 	_args.push_back({ sdl_touchpad_gestures, COMMAND_LINE_VALUE_BOOL, nullptr, BoolValueFalse,
+ 	                  nullptr, -1, nullptr,
 @@ -2555,7 +2557,7 @@ bool SdlContext::usesRenderThread() const
  
  void SdlContext::requestRedraw()
@@ -179,20 +190,129 @@ index 5587feff8..265c8a30c 100644
  			break;
  		case Path::hostCrossAdapter:
 diff --git a/client/SDL/SDL3/sdl_d3d11_presenter.hpp b/client/SDL/SDL3/sdl_d3d11_presenter.hpp
-index a244c0935..75461f000 100644
+index a244c0935..ba013bc7b 100644
 --- a/client/SDL/SDL3/sdl_d3d11_presenter.hpp
 +++ b/client/SDL/SDL3/sdl_d3d11_presenter.hpp
-@@ -58,6 +58,10 @@
+@@ -58,6 +58,9 @@
   * the source surface. A lost device (driver update, GPU reset) is set up again
   * on the next upload. None of this is thread safe: apart from create() and the
   * destructor it is meant to be driven by one render thread.
 + *
 + * On macOS, sdl_metal_presenter.mm implements the class with Metal. create()
-+ * takes the SDL_Window there, only UploadPath::cpu and host exist, and HDR is
-+ * missing.
++ * takes the SDL_Window there, and only UploadPath::cpu and host exist.
   */
  class SdlD3D11Presenter
  {
+diff --git a/client/SDL/SDL3/sdl_disp.cpp b/client/SDL/SDL3/sdl_disp.cpp
+index 00602c9dd..74fa5665c 100644
+--- a/client/SDL/SDL3/sdl_disp.cpp
++++ b/client/SDL/SDL3/sdl_disp.cpp
+@@ -29,7 +29,7 @@
+ #include "sdl_input.hpp"
+ #include "sdl_context.hpp"
+ 
+-#if defined(_WIN32)
++#if defined(_WIN32) || defined(__APPLE__)
+ #include "sdl_win32_refresh_rate.hpp"
+ #endif
+ 
+@@ -363,7 +363,7 @@ void sdlDispContext::initRefreshRate(WwDisplayClientContext* ww)
+ 	                         { static_cast<sdlDispContext*>(self)->updateRefreshRate(); }, this,
+ 	                         false))
+ 		WLog_WARN(TAG, "cannot query the refresh rate: %s", SDL_GetError());
+-#if defined(_WIN32)
++#if defined(_WIN32) || defined(__APPLE__)
+ 	if (!_hdrTimer)
+ 		_hdrTimer = SDL_AddTimer(1000, sdlDispContext::OnHdrTimer, this);
+ #endif
+@@ -412,7 +412,7 @@ void sdlDispContext::updateHdrInfo()
+ void sdlDispContext::updateHdrInfo([[maybe_unused]] WwDisplayClientContext* ww,
+                                    [[maybe_unused]] SdlWindow& window)
+ {
+-#if defined(_WIN32)
++#if defined(_WIN32) || defined(__APPLE__)
+ 	/* A window on the edge between two screens would switch back and forth. */
+ 	if (auto it = _moved.find(window.id()); it != _moved.end())
+ 	{
+@@ -421,8 +421,13 @@ void sdlDispContext::updateHdrInfo([[maybe_unused]] WwDisplayClientContext* ww,
+ 		_moved.erase(it);
+ 	}
+ 
+-	auto hwnd = static_cast<HWND>(SDL_GetPointerProperty(
+-	    SDL_GetWindowProperties(window.window()), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
++	auto hwnd = static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(window.window()),
++#if defined(_WIN32)
++	                                                     SDL_PROP_WINDOW_WIN32_HWND_POINTER,
++#else
++	                                                     SDL_PROP_WINDOW_COCOA_WINDOW_POINTER,
++#endif
++	                                                     nullptr));
+ 	WWDISPLAY_HDR_INFO info = {};
+ 	if (!hwnd || !sdl_win32_hdr_info(hwnd, &info))
+ 		return;
+diff --git a/client/SDL/SDL3/sdl_disp.hpp b/client/SDL/SDL3/sdl_disp.hpp
+index b043bb479..7d162e253 100644
+--- a/client/SDL/SDL3/sdl_disp.hpp
++++ b/client/SDL/SDL3/sdl_disp.hpp
+@@ -101,7 +101,7 @@ class sdlDispContext
+ 	SDL_TimerID _timer = 0;
+ 	unsigned _timer_retries = 0;
+ 	std::vector<DISPLAY_CONTROL_MONITOR_LAYOUT> _last_sent_layout;
+-	/* Polls the HDR state: Windows sends no event when it changes. */
++	/* Polls the HDR state: the systems send no event when it changes. */
+ 	SDL_TimerID _hdrTimer = 0;
+ 	/* When each window last moved, in SDL ticks. */
+ 	std::map<SDL_WindowID, Uint64> _moved;
+diff --git a/client/SDL/SDL3/sdl_mac_hdr_info.mm b/client/SDL/SDL3/sdl_mac_hdr_info.mm
+new file mode 100644
+index 000000000..6ad02a2f2
+--- /dev/null
++++ b/client/SDL/SDL3/sdl_mac_hdr_info.mm
+@@ -0,0 +1,44 @@
++/**
++ * FreeRDP: A Remote Desktop Protocol Implementation
++ * The HDR state of the monitor a window is on, on macOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "sdl_win32_refresh_rate.hpp"
++
++#include <algorithm>
++
++#import <Cocoa/Cocoa.h>
++
++/* The guest draws SDR white at 203 nits (ITU-R BT.2408), which the presenter
++ * shows as bright as the Mac's own white. So the peak depends on how many
++ * times brighter than that the screen can get. */
++bool sdl_win32_hdr_info(HWND window, WWDISPLAY_HDR_INFO* info)
++{
++	constexpr float white = 203.0f;
++	auto screen = ((__bridge NSWindow*)window).screen;
++	if (!screen)
++		return false;
++	const auto headroom =
++	    static_cast<float>(screen.maximumPotentialExtendedDynamicRangeColorComponentValue);
++	*info = { .flags = (headroom > 1.0f) ? WWDISPLAY_HDR_ON : 0u,
++		      .sdrWhite = static_cast<UINT32>(white),
++		      /* At low brightness the headroom gets higher than any content uses. */
++		      .maxLuminance = static_cast<UINT32>(std::min(headroom * white, 1600.0f)),
++		      .maxFullFrame = static_cast<UINT32>(white),
++		      .minLuminance = 0,
++		      /* Display P3, D65 */
++		      .primaries = { 34000, 16000, 13250, 34500, 7500, 3000, 15635, 16450 } };
++	return true;
++}
 diff --git a/client/SDL/SDL3/sdl_mac_power.cpp b/client/SDL/SDL3/sdl_mac_power.cpp
 new file mode 100644
 index 000000000..d9116ee97
@@ -489,10 +609,10 @@ index 000000000..fec392494
 +}
 diff --git a/client/SDL/SDL3/sdl_metal_presenter.mm b/client/SDL/SDL3/sdl_metal_presenter.mm
 new file mode 100644
-index 000000000..23afdb7fc
+index 000000000..6a3fa52d4
 --- /dev/null
 +++ b/client/SDL/SDL3/sdl_metal_presenter.mm
-@@ -0,0 +1,736 @@
+@@ -0,0 +1,800 @@
 +/**
 + * FreeRDP: A Remote Desktop Protocol Implementation
 + * SDL Client, the presenter on macOS
@@ -512,7 +632,7 @@ index 000000000..23afdb7fc
 +
 +/* SdlD3D11Presenter with Metal. The images of wulkan-host are IOSurfaces,
 + * which are drawn from as they are. What only Windows has is missing: shared
-+ * memory sections, VAIL, HDR and the loss of the device. */
++ * memory sections, VAIL and the loss of the device. */
 +
 +#include "sdl_d3d11_presenter.hpp"
 +#include "sdl_window.hpp"
@@ -540,7 +660,7 @@ index 000000000..23afdb7fc
 +
 +namespace
 +{
-+	/* The shaders of sdl_d3d11_presenter.cpp, without its colour spaces. */
++	/* The shaders of sdl_d3d11_presenter.cpp. */
 +	const char shaderSource[] = R"(
 +#include <metal_stdlib>
 +using namespace metal;
@@ -562,12 +682,44 @@ index 000000000..23afdb7fc
 +  return float4(tex.sample(smp, in.uv).rgb, 1);
 +}
 +
++/* A PQ frame on an SDR screen: AgX tone mapping with white at 203 nits. */
++fragment float4 toneMapMain(VSOut in [[stage_in]], texture2d<float> tex [[texture(0)]]) {
++  const float3x3 inset(float3(0.856627, 0.137319, 0.111898), float3(0.095121, 0.761242, 0.076799),
++                       float3(0.048252, 0.101439, 0.811302));
++  const float3x3 outset(float3(1.127101, -0.141330, -0.141330),
++                        float3(-0.110607, 1.157824, -0.110607),
++                        float3(-0.016494, -0.016494, 1.251936));
++  const float3x3 bt2020to709(float3(1.6605, -0.1246, -0.0182), float3(-0.5876, 1.1329, -0.1006),
++                             float3(-0.0728, -0.0083, 1.1187));
++  float3 v = pow(tex.sample(smp, in.uv).rgb, 1 / 78.84375);
++  v = pow(max(v - 0.8359375, 0) / (18.8515625 - 18.6875 * v), 1 / 0.1593017578125);
++  v = inset * (v * 10000 / 203);
++  v = saturate((log2(max(v, 1e-10)) + 12.47393) / (4.026069 + 12.47393));
++  v = (((((15.5 * v - 40.14) * v + 31.96) * v - 6.868) * v + 0.4298) * v + 0.1191) * v - 0.00232;
++  v = saturate(bt2020to709 * pow(max(outset * v, 0), 2.2));
++  return float4(select(1.055 * pow(v, 1 / 2.4) - 0.055, v * 12.92, v <= 0.0031308), 1);
++}
++
 +struct OverlayParams {
 +  float4 box;
 +  float4 color;
 +  float2 size;
 +  float alpha, boxAlpha, shadowAlpha, radius, blur, drop;
++  float pqWhite;
 +};
++
++/* The overlays are sRGB. In a PQ frame, their white is at pqWhite nits. */
++float4 toPq(float4 c, float white) {
++  if (white <= 0 || c.a <= 0)
++    return c;
++  const float3x3 bt709to2020(float3(0.6274, 0.0691, 0.0164), float3(0.3293, 0.9195, 0.0880),
++                             float3(0.0433, 0.0114, 0.8956));
++  float3 v = saturate(c.rgb / c.a);
++  v = bt709to2020 * select(pow((v + 0.055) / 1.055, 2.4), v / 12.92, v <= 0.04045);
++  float3 y = pow(max(v * white / 10000, 0), 0.1593017578125);
++  v = pow((0.8359375 + 18.8515625 * y) / (1 + 18.6875 * y), 78.84375);
++  return float4(v * c.a, c.a);
++}
 +
 +float boxDistance(constant OverlayParams& o, float2 p) {
 +  float2 q = abs(p - o.box.xy - o.box.zw / 2) - (o.box.zw / 2 - o.radius);
@@ -583,7 +735,7 @@ index 000000000..23afdb7fc
 +  float shadow = o.shadowAlpha * s * s * (3 - 2 * s);
 +  float4 under = float4(o.color.rgb * b, b + shadow * (1 - b));
 +  float4 t = tex.sample(smp, in.uv);
-+  return (t + (1 - t.a) * under) * o.alpha;
++  return toPq((t + (1 - t.a) * under) * o.alpha, o.pqWhite);
 +}
 +)";
 +
@@ -666,6 +818,7 @@ index 000000000..23afdb7fc
 +	id<MTLDevice> device = nil;
 +	id<MTLCommandQueue> queue = nil;
 +	id<MTLRenderPipelineState> framePipeline = nil;
++	id<MTLRenderPipelineState> toneMapPipeline = nil;
 +	id<MTLRenderPipelineState> overlayPipeline = nil;
 +	std::shared_ptr<Sync> sync = std::make_shared<Sync>();
 +
@@ -680,7 +833,13 @@ index 000000000..23afdb7fc
 +	id<MTLTexture> shown = nil;
 +	std::map<Uint64, id<MTLTexture>> shared;
 +	bool redraw = false;
-+	bool warnedTag = false;
++
++	/* Of the frame shown next, see setColorTag() and setToneMap(). */
++	bool pq = false;
++	bool toneMap = false;
++	float sdrWhite = 80.0f;
++	/* What the layer is set to. */
++	bool layerPq = false;
 +
 +	SDL_Point offset{ 0, 0 };
 +	SDL_FPoint scale{ 1.0f, 1.0f };
@@ -697,8 +856,10 @@ index 000000000..23afdb7fc
 +		float radius = 0.0f;
 +		float blur = 1.0f;
 +		float drop = 0.0f;
++		float pqWhite = 0.0f;
++		std::array<float, 3> pad = {};
 +	};
-+	static_assert(sizeof(OverlayParams) == 64);
++	static_assert(sizeof(OverlayParams) == 80);
 +	struct Overlay
 +	{
 +		id<MTLTexture> texture = nil;
@@ -728,6 +889,7 @@ index 000000000..23afdb7fc
 +	id<MTLRenderPipelineState> pipeline(id<MTLLibrary> library, NSString* fragment, bool blend);
 +	id<MTLTexture> makeTexture(MTLPixelFormat format, int w, int h);
 +	bool setOverlay(Overlay& target, SDL_Surface* surface);
++	void setLayerPq(bool enable);
 +	void drawOverlays(id<MTLRenderCommandEncoder> encoder, int w, int h);
 +};
 +
@@ -768,14 +930,13 @@ index 000000000..23afdb7fc
 +		return false;
 +
 +	layer.device = device;
-+	layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
++	/* 10 bits, for the precision of 10-bit and HDR frames. */
++	layer.pixelFormat = MTLPixelFormatBGR10A2Unorm;
 +	layer.framebufferOnly = YES;
 +	layer.opaque = YES;
 +	layer.displaySyncEnabled = vsync;
 +	layer.maximumDrawableCount = framesInFlight + 1;
-+	auto space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-+	layer.colorspace = space;
-+	CGColorSpaceRelease(space);
++	setLayerPq(false);
 +
 +	NSError* error = nil;
 +	auto library = [device newLibraryWithSource:@(shaderSource) options:nil error:&error];
@@ -786,6 +947,7 @@ index 000000000..23afdb7fc
 +		return false;
 +	}
 +	framePipeline = pipeline(library, @"frameMain", false);
++	toneMapPipeline = pipeline(library, @"toneMapMain", false);
 +	overlayPipeline = pipeline(library, @"overlayMain", true);
 +
 +	damageTexture = makeTexture(MTLPixelFormatBGRA8Unorm, 1, 1);
@@ -794,7 +956,23 @@ index 000000000..23afdb7fc
 +	                 mipmapLevel:0
 +	                   withBytes:&magenta
 +	                 bytesPerRow:4];
-+	return framePipeline && overlayPipeline && damageTexture;
++	return framePipeline && toneMapPipeline && overlayPipeline && damageTexture;
++}
++
++void SdlD3D11Presenter::Impl::setLayerPq(bool enable)
++{
++	layerPq = enable;
++	auto space =
++	    CGColorSpaceCreateWithName(enable ? kCGColorSpaceITUR_2100_PQ : kCGColorSpaceSRGB);
++	layer.colorspace = space;
++	CGColorSpaceRelease(space);
++	layer.wantsExtendedDynamicRangeContent = enable;
++	/* The guest's SDR white gets as bright as the Mac's. macOS maps what is
++	 * brighter than the screen can show. */
++	layer.EDRMetadata = enable ? [CAEDRMetadata HDR10MetadataWithMinLuminance:0.0f
++	                                                             maxLuminance:10000.0f
++	                                                       opticalOutputScale:sdrWhite]
++	                           : nil;
 +}
 +
 +id<MTLTexture> SdlD3D11Presenter::Impl::makeTexture(MTLPixelFormat format, int w, int h)
@@ -908,7 +1086,8 @@ index 000000000..23afdb7fc
 +				return false;
 +			auto desc = [MTLTextureDescriptor
 +			    texture2DDescriptorWithPixelFormat:(IOSurfaceGetPixelFormat(surface) == 'l10r')
-+			                                           ? MTLPixelFormatBGR10A2Unorm
++			                                           ? MTLPixelFormatRGB10A2Unorm /* as the
++			                                                                           host */
 +			                                           : MTLPixelFormatBGRA8Unorm
 +			                                 width:IOSurfaceGetWidth(surface)
 +			                                height:IOSurfaceGetHeight(surface)
@@ -1045,26 +1224,27 @@ index 000000000..23afdb7fc
 +	return redraw;
 +}
 +
-+/* The guest only sends other colours to a viewer that reported an HDR screen. */
-+void SdlD3D11Presenter::setColorTag(Uint32 colorspace, Uint32 eotf)
++/* EOTF 2 is PQ. */
++void SdlD3D11Presenter::setColorTag(Uint32, Uint32 eotf)
 +{
-+	if (((colorspace != 9) && (eotf != 2)) || _impl->warnedTag)
-+		return;
-+	_impl->warnedTag = true;
-+	SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "metal presenter: frames in HDR are shown as sRGB");
++	_impl->pq = (eotf == 2);
 +}
 +
-+void SdlD3D11Presenter::setSdrWhite(float)
++void SdlD3D11Presenter::setSdrWhite(float nits)
 +{
++	_impl->sdrWhite = nits;
 +}
 +
-+void SdlD3D11Presenter::setToneMap(bool)
++void SdlD3D11Presenter::setToneMap(bool enable)
 +{
++	_impl->toneMap = enable;
 +}
 +
 +const char* SdlD3D11Presenter::colorSpaceName() const
 +{
-+	return "sRGB";
++	if (_impl->layerPq)
++		return "PQ";
++	return _impl->pq ? "PQ tone mapped to sRGB" : "sRGB";
 +}
 +
 +std::string SdlD3D11Presenter::compositionMode()
@@ -1087,10 +1267,11 @@ index 000000000..23afdb7fc
 +void SdlD3D11Presenter::Impl::drawOverlays(id<MTLRenderCommandEncoder> encoder, int w, int h)
 +{
 +	[encoder setRenderPipelineState:overlayPipeline];
-+	const auto draw = [encoder](id<MTLTexture> texture, OverlayParams params, float x, float y,
++	const auto draw = [this, encoder](id<MTLTexture> texture, OverlayParams params, float x, float y,
 +	                            float width, float height, float alpha)
 +	{
 +		params.alpha = alpha;
++		params.pqWhite = layerPq ? sdrWhite : 0.0f;
 +		[encoder setViewport:MTLViewport{ x, y, width, height, 0.0, 1.0 }];
 +		[encoder setFragmentTexture:texture atIndex:0];
 +		[encoder setFragmentBytes:&params length:sizeof(params) atIndex:0];
@@ -1149,6 +1330,8 @@ index 000000000..23afdb7fc
 +{
 +	@autoreleasepool
 +	{
++		if (const auto pq = _impl->pq && !_impl->toneMap; pq != _impl->layerPq)
++			_impl->setLayerPq(pq);
 +		_impl->drawable = [_impl->layer nextDrawable];
 +		if (!_impl->drawable)
 +		{
@@ -1174,7 +1357,8 @@ index 000000000..23afdb7fc
 +			                                  static_cast<double>(frame.width) * _impl->scale.x,
 +			                                  static_cast<double>(frame.height) * _impl->scale.y,
 +			                                  0.0, 1.0 }];
-+			[encoder setRenderPipelineState:_impl->framePipeline];
++			[encoder setRenderPipelineState:(_impl->pq && _impl->toneMap) ? _impl->toneMapPipeline
++			                                                              : _impl->framePipeline];
 +			[encoder setFragmentTexture:frame atIndex:0];
 +			[encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 +		}
@@ -1295,6 +1479,27 @@ index c726f5fea..e54448b89 100644
 - * lock state. */
 + * lock state. On macOS it holds power assertions, also while locked. */
  void sdl_win32_power_inhibit(uint32_t flags);
+diff --git a/client/SDL/SDL3/sdl_win32_refresh_rate.hpp b/client/SDL/SDL3/sdl_win32_refresh_rate.hpp
+index 6cb709ec6..961650e9f 100644
+--- a/client/SDL/SDL3/sdl_win32_refresh_rate.hpp
++++ b/client/SDL/SDL3/sdl_win32_refresh_rate.hpp
+@@ -19,7 +19,7 @@
+ 
+ #include <cstdint>
+ 
+-#include <windows.h>
++#include <winpr/wtypes.h>
+ 
+ #include <freerdp/channels/wwdisplay.h>
+ 
+@@ -28,5 +28,6 @@
+ [[nodiscard]] uint32_t sdl_win32_refresh_rate_mhz(HWND hwnd);
+ 
+ /* What Windows reports about the HDR state of the monitor @hwnd is on, as
+- * WWDISPLAY_PDU_HDR_INFO carries it. false if the monitor has no DXGI output. */
++ * WWDISPLAY_PDU_HDR_INFO carries it. false if the monitor has no DXGI output.
++ * On macOS, @hwnd is the NSWindow. */
+ [[nodiscard]] bool sdl_win32_hdr_info(HWND hwnd, WWDISPLAY_HDR_INFO* info);
 diff --git a/client/SDL/SDL3/sdl_win32_text_canvas.cpp b/client/SDL/SDL3/sdl_win32_text_canvas.cpp
 new file mode 100644
 index 000000000..db1e5b333
