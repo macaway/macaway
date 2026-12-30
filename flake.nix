@@ -176,6 +176,14 @@
             postFixup = "";
           });
 
+      # SDL can only turn off the system's shortcuts (Command+Tab, Mission Control)
+      # with a private function, which this define allows.
+      sdl3 = darwin.sdl3.overrideAttrs (old: {
+        env = (old.env or { }) // {
+          NIX_CFLAGS_COMPILE = "-DSDL_MAC_NO_SANDBOX";
+        };
+      });
+
       # The SDL client of FreeRDP, which draws the guest's frames with Metal.
       # Only the features that weaselwayd in the guest uses.
       sdl-freerdp = darwin.stdenv.mkDerivation {
@@ -188,8 +196,8 @@
           darwin.pkg-config
         ];
         buildInputs = [
-          darwin.sdl3
-          darwin.sdl3-ttf
+          sdl3
+          (darwin.sdl3-ttf.override { inherit sdl3; })
           darwin.openssl
           darwin.zlib
           darwin.cjson

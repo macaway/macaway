@@ -1,5 +1,5 @@
 diff --git a/client/SDL/SDL3/CMakeLists.txt b/client/SDL/SDL3/CMakeLists.txt
-index 56af58fd0..338482a2a 100644
+index 56af58fd0..a6040b336 100644
 --- a/client/SDL/SDL3/CMakeLists.txt
 +++ b/client/SDL/SDL3/CMakeLists.txt
 @@ -140,7 +140,19 @@ if(WIN32)
@@ -10,7 +10,7 @@ index 56af58fd0..338482a2a 100644
    list(APPEND LIBS hid d3d11 d3d12 dxgi)
 +elseif(APPLE)
 +  set(MAC_SRCS sdl_metal_presenter.mm sdl_mac_vblank.mm sdl_mac_text_canvas.mm
-+               sdl_mac_hdr_info.mm)
++               sdl_mac_hdr_info.mm sdl_mac_menu.mm)
 +  set_source_files_properties(${MAC_SRCS} PROPERTIES COMPILE_OPTIONS -fobjc-arc)
 +  list(APPEND SRCS sdl_d3d11_presenter.hpp sdl_text_canvas.hpp ${MAC_SRCS})
 +  list(APPEND SRCS sdl_win32_vblank.hpp sdl_win32_vblank.cpp)
@@ -45,7 +45,7 @@ index 54f6a0524..d75094f95 100644
  		{ sdl_win32_power_inhibit(flags); };
  		/* Starts watching the lock state while the user is at the session. */
 diff --git a/client/SDL/SDL3/sdl_context.cpp b/client/SDL/SDL3/sdl_context.cpp
-index 5587feff8..e081c9eeb 100644
+index 5587feff8..9e6bf6907 100644
 --- a/client/SDL/SDL3/sdl_context.cpp
 +++ b/client/SDL/SDL3/sdl_context.cpp
 @@ -46,9 +46,11 @@
@@ -81,7 +81,19 @@ index 5587feff8..e081c9eeb 100644
  	                  "weaselwayd)" });
  	_args.push_back({ sdl_touchpad_gestures, COMMAND_LINE_VALUE_BOOL, nullptr, BoolValueFalse,
  	                  nullptr, -1, nullptr,
-@@ -2555,7 +2557,7 @@ bool SdlContext::usesRenderThread() const
+@@ -1725,8 +1727,9 @@ bool SdlContext::moveMouseTo(const SDL_FPoint& pos)
+ #endif
+ 	/* In relative mode the warp only sets where SDL puts the cursor on release. */
+ 	SDL_WarpMouseInWindow(window, spos.x, spos.y);
+-	/* In relative mode the cursor is only for show: held where the server's pointer is. */
+-	if (grabMouse())
++	/* In relative mode the cursor is only for show: held where the server's pointer is. On macOS we
++	 * draw it (cursorOpen()), and the hidden one must stay away from the system's hot corners. */
++	if (grabMouse() && !sdl::utils::isCocoaDriver())
+ 	{
+ 		const SDL_Rect r{ static_cast<int>(spos.x), static_cast<int>(spos.y), 1, 1 };
+ 		std::ignore = SDL_SetWindowMouseRect(window, &r);
+@@ -2555,7 +2558,7 @@ bool SdlContext::usesRenderThread() const
  
  void SdlContext::requestRedraw()
  {
@@ -90,7 +102,7 @@ index 5587feff8..e081c9eeb 100644
  	_renderRedraw = true;
  	if (_renderWake)
  		(void)SetEvent(_renderWake);
-@@ -2564,7 +2566,7 @@ void SdlContext::requestRedraw()
+@@ -2564,7 +2567,7 @@ void SdlContext::requestRedraw()
  
  void SdlContext::startRenderThread()
  {
@@ -99,7 +111,7 @@ index 5587feff8..e081c9eeb 100644
  	if (_renderThread.joinable() || _windows.empty())
  		return;
  	for (const auto& window : _windows)
-@@ -2592,7 +2594,7 @@ void SdlContext::startRenderThread()
+@@ -2592,7 +2595,7 @@ void SdlContext::startRenderThread()
  
  void SdlContext::stopRenderThread()
  {
@@ -108,7 +120,7 @@ index 5587feff8..e081c9eeb 100644
  	if (!_renderThread.joinable())
  		return;
  	/* Updates queued from here on go to the SDL thread again, which may draw
-@@ -2606,7 +2608,7 @@ void SdlContext::stopRenderThread()
+@@ -2606,7 +2609,7 @@ void SdlContext::stopRenderThread()
  
  void SdlContext::renderThreadMain()
  {
@@ -117,7 +129,7 @@ index 5587feff8..e081c9eeb 100644
  	std::vector<HANDLE> handles;
  	std::vector<SdlWindow*> waiting;
  	/* Uploads happened whose superseded gfxredir buffers are not acked yet,
-@@ -3056,10 +3058,13 @@ void SdlContext::gfxRedirDropPool(UINT64 poolId)
+@@ -3056,10 +3059,13 @@ void SdlContext::gfxRedirDropPool(UINT64 poolId)
  void SdlContext::vailOpen(WwDisplayClientContext* ww)
  {
  	WINPR_ASSERT(ww);
@@ -133,7 +145,16 @@ index 5587feff8..e081c9eeb 100644
  
  	ww->custom = this;
  	ww->VailTarget = [](WwDisplayClientContext* context, UINT16 monitor, UINT32 generation,
-@@ -3101,8 +3106,8 @@ void SdlContext::cursorOpen(WwDisplayClientContext* ww)
+@@ -3096,13 +3102,17 @@ void SdlContext::vailOpen(WwDisplayClientContext* ww)
+ void SdlContext::cursorOpen(WwDisplayClientContext* ww)
+ {
+ 	WINPR_ASSERT(ww);
++	/* On macOS SDL always hides the system's cursor in relative mode. */
++	if (sdl::utils::isCocoaDriver() &&
++	    freerdp_settings_get_bool(context()->settings, FreeRDP_MouseUseRelativeMove))
++		_drawCursorWanted = true;
+ 	if (!_drawCursorWanted)
+ 		return;
  	if (!desktopPresenter())
  	{
  		WLog_Print(getWLog(), WLOG_WARN,
@@ -144,7 +165,7 @@ index 5587feff8..e081c9eeb 100644
  		return;
  	}
  
-@@ -3129,7 +3134,7 @@ bool SdlContext::setDrawCursor(bool on)
+@@ -3129,7 +3139,7 @@ bool SdlContext::setDrawCursor(bool on)
  {
  	if (on == _drawCursor)
  		return true;
@@ -153,7 +174,7 @@ index 5587feff8..e081c9eeb 100644
  	if (!on)
  		setDrawnCursorImage(nullptr, {});
  	_drawCursor = on;
-@@ -3183,7 +3188,7 @@ void SdlContext::cursorPosition(UINT16 monitor, INT32 x, INT32 y, UINT32 flags)
+@@ -3183,7 +3193,7 @@ void SdlContext::cursorPosition(UINT16 monitor, INT32 x, INT32 y, UINT32 flags)
  
  void SdlContext::wakeRenderThread()
  {
@@ -162,7 +183,7 @@ index 5587feff8..e081c9eeb 100644
  	if (_renderWake)
  		(void)SetEvent(_renderWake);
  #endif
-@@ -3677,7 +3682,7 @@ int64_t SdlContext::monitorId(uint32_t index) const
+@@ -3677,7 +3687,7 @@ int64_t SdlContext::monitorId(uint32_t index) const
  
  bool SdlContext::pushUpdate(std::vector<SDL_Rect>&& rects)
  {
@@ -171,7 +192,7 @@ index 5587feff8..e081c9eeb 100644
  	/* The render thread takes it from here; no event for the SDL thread. */
  	if (_renderActive)
  	{
-@@ -3874,7 +3879,7 @@ void SdlContext::hideNotification(Uint32 serial)
+@@ -3874,7 +3884,7 @@ void SdlContext::hideNotification(Uint32 serial)
  
  void SdlContext::notifyUploadPath(int path)
  {
@@ -180,7 +201,7 @@ index 5587feff8..e081c9eeb 100644
  	/* Every window reports its own change; tell the user once. */
  	if (path == _uploadPath)
  		return;
-@@ -3894,7 +3899,7 @@ void SdlContext::notifyUploadPath(int path)
+@@ -3894,7 +3904,7 @@ void SdlContext::notifyUploadPath(int path)
  			text = "GPU sharing over VAIL,\ncopied from the other GPU through system memory";
  			break;
  		case Path::host:
@@ -263,6 +284,18 @@ index b043bb479..7d162e253 100644
  	SDL_TimerID _hdrTimer = 0;
  	/* When each window last moved, in SDL ticks. */
  	std::map<SDL_WindowID, Uint64> _moved;
+diff --git a/client/SDL/SDL3/sdl_freerdp.cpp b/client/SDL/SDL3/sdl_freerdp.cpp
+index 49cc68294..549ad3f46 100644
+--- a/client/SDL/SDL3/sdl_freerdp.cpp
++++ b/client/SDL/SDL3/sdl_freerdp.cpp
+@@ -836,6 +836,7 @@ int main(int argc, char* argv[])
+ 	/* macOS has no num lock state, SDL_KMOD_NUM always starts off and we would turn num lock
+ 	 * off on the server with every sync. Start with it on, the server LEDs take over from there. */
+ 	SDL_SetModState(SDL_GetModState() | SDL_KMOD_NUM);
++	sdl::utils::removeMenuShortcuts();
+ #endif
+ 
+ 	/* Redirect SDL log messages to wLog */
 diff --git a/client/SDL/SDL3/sdl_mac_hdr_info.mm b/client/SDL/SDL3/sdl_mac_hdr_info.mm
 new file mode 100644
 index 000000000..6ad02a2f2
@@ -312,6 +345,39 @@ index 000000000..6ad02a2f2
 +		      /* Display P3, D65 */
 +		      .primaries = { 34000, 16000, 13250, 34500, 7500, 3000, 15635, 16450 } };
 +	return true;
++}
+diff --git a/client/SDL/SDL3/sdl_mac_menu.mm b/client/SDL/SDL3/sdl_mac_menu.mm
+new file mode 100644
+index 000000000..8d6f9b463
+--- /dev/null
++++ b/client/SDL/SDL3/sdl_mac_menu.mm
+@@ -0,0 +1,27 @@
++/**
++ * FreeRDP: A Remote Desktop Protocol Implementation
++ * The menu bar on macOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "sdl_utils.hpp"
++
++#import <Cocoa/Cocoa.h>
++
++void sdl::utils::removeMenuShortcuts()
++{
++	for (NSMenuItem* menu in NSApp.mainMenu.itemArray)
++		for (NSMenuItem* item in menu.submenu.itemArray)
++			item.keyEquivalent = @"";
 +}
 diff --git a/client/SDL/SDL3/sdl_mac_power.cpp b/client/SDL/SDL3/sdl_mac_power.cpp
 new file mode 100644
@@ -1468,6 +1534,38 @@ index 000000000..f64568407
 +	struct Impl;
 +	std::unique_ptr<Impl> _impl;
 +};
+diff --git a/client/SDL/SDL3/sdl_utils.cpp b/client/SDL/SDL3/sdl_utils.cpp
+index 2377e0bba..358826ed2 100644
+--- a/client/SDL/SDL3/sdl_utils.cpp
++++ b/client/SDL/SDL3/sdl_utils.cpp
+@@ -533,6 +533,11 @@ namespace sdl::utils
+ 		return isVideoDriver("windows");
+ 	}
+ 
++	bool isCocoaDriver()
++	{
++		return isVideoDriver("cocoa");
++	}
++
+ 	std::string windowTitle(const rdpSettings* settings)
+ 	{
+ 		const char* prefix = "FreeRDP:";
+diff --git a/client/SDL/SDL3/sdl_utils.hpp b/client/SDL/SDL3/sdl_utils.hpp
+index 32af8cfc6..6b6f4d3d1 100644
+--- a/client/SDL/SDL3/sdl_utils.hpp
++++ b/client/SDL/SDL3/sdl_utils.hpp
+@@ -125,6 +125,11 @@ namespace sdl::utils
+ 	/* True for tiling compositors (Sway, Hyprland, river), by desktop name. */
+ 	[[nodiscard]] bool isTilingCompositor();
+ 	[[nodiscard]] bool isWindowsDriver();
++	[[nodiscard]] bool isCocoaDriver();
++#if defined(__APPLE__)
++	/* Command+Q, W, H and M are for the session, like every other key. */
++	void removeMenuShortcuts();
++#endif
+ 
+ 	[[nodiscard]] std::string windowTitle(const rdpSettings* settings);
+ 
 diff --git a/client/SDL/SDL3/sdl_win32_power.hpp b/client/SDL/SDL3/sdl_win32_power.hpp
 index c726f5fea..e54448b89 100644
 --- a/client/SDL/SDL3/sdl_win32_power.hpp
@@ -1765,7 +1863,7 @@ index 2a38d0584..35fcb22df 100644
 +#endif
  };
 diff --git a/client/SDL/SDL3/sdl_window.cpp b/client/SDL/SDL3/sdl_window.cpp
-index 1e0076e9e..7e404ff33 100644
+index 1e0076e9e..b19053ad2 100644
 --- a/client/SDL/SDL3/sdl_window.cpp
 +++ b/client/SDL/SDL3/sdl_window.cpp
 @@ -33,8 +33,9 @@
@@ -1802,7 +1900,25 @@ index 1e0076e9e..7e404ff33 100644
  			setPresenter(false);
  		}
  	}
-@@ -500,7 +505,7 @@ bool SdlWindow::drawRect(SDL_Surface* surface, SDL_Point offset, const SDL_Rect&
+@@ -396,6 +401,17 @@ void SdlWindow::fullscreen(bool enter, bool forceOriginalDisplay)
+ 	}
+ 	std::ignore = SDL_SetWindowFullscreen(_window, enter);
+ 	std::ignore = SDL_SyncWindow(_window);
++
++	/* macOS refuses while any other window is still leaving full screen, which takes up to a second,
++	 * for example that of a client that just ended. */
++	for (int i = 0; enter && sdl::utils::isCocoaDriver() && (i < 10) &&
++	                ((SDL_GetWindowFlags(_window) & SDL_WINDOW_FULLSCREEN) == 0);
++	     i++)
++	{
++		SDL_Delay(200);
++		std::ignore = SDL_SetWindowFullscreen(_window, true);
++		std::ignore = SDL_SyncWindow(_window);
++	}
+ }
+ 
+ void SdlWindow::minimize()
+@@ -500,7 +516,7 @@ bool SdlWindow::drawRect(SDL_Surface* surface, SDL_Point offset, const SDL_Rect&
  void* SdlWindow::createShared(Uint64 id, int w, int h, Uint32 fourcc, Uint32 luidLow,
                                Sint32 luidHigh)
  {
@@ -1811,7 +1927,7 @@ index 1e0076e9e..7e404ff33 100644
  	if (_presenter)
  		return _presenter->createShared(id, w, h, fourcc, luidLow, luidHigh);
  #endif
-@@ -512,7 +517,7 @@ bool SdlWindow::drawShared(Uint64 id, int w, int h, SDL_Point offset, const SDL_
+@@ -512,7 +528,7 @@ bool SdlWindow::drawShared(Uint64 id, int w, int h, SDL_Point offset, const SDL_
  {
  	if (!_presenter)
  		return false;
@@ -1820,7 +1936,7 @@ index 1e0076e9e..7e404ff33 100644
  	_presenter->setColorTag(colorspace, eotf);
  #else
  	WINPR_UNUSED(colorspace);
-@@ -523,7 +528,7 @@ bool SdlWindow::drawShared(Uint64 id, int w, int h, SDL_Point offset, const SDL_
+@@ -523,7 +539,7 @@ bool SdlWindow::drawShared(Uint64 id, int w, int h, SDL_Point offset, const SDL_
  
  void SdlWindow::dropShared(Uint64 id)
  {
@@ -1829,7 +1945,7 @@ index 1e0076e9e..7e404ff33 100644
  	if (_presenter)
  		_presenter->dropShared(id);
  #endif
-@@ -533,7 +538,7 @@ bool SdlWindow::presenterUpload(SDL_Surface* surface, Uint64 sharedId, int w, in
+@@ -533,7 +549,7 @@ bool SdlWindow::presenterUpload(SDL_Surface* surface, Uint64 sharedId, int w, in
                                  SDL_Point offset, const SDL_FPoint& scale,
                                  const std::vector<SDL_Rect>& rects)
  {
@@ -1838,7 +1954,7 @@ index 1e0076e9e..7e404ff33 100644
  	_presenter->setMapping(offset, scale);
  
  	const auto start = SDL_GetTicksNS();
-@@ -602,7 +607,7 @@ bool SdlWindow::presenterUpload(SDL_Surface* surface, Uint64 sharedId, int w, in
+@@ -602,7 +618,7 @@ bool SdlWindow::presenterUpload(SDL_Surface* surface, Uint64 sharedId, int w, in
  
  void SdlWindow::markPresentPending([[maybe_unused]] Uint64 now)
  {
@@ -1847,7 +1963,7 @@ index 1e0076e9e..7e404ff33 100644
  	if (!_presentPending)
  	{
  		_presentPendingSince = now;
-@@ -990,7 +995,7 @@ static std::atomic<bool> s_showStats{ false }; /* the hotkey toggles it */
+@@ -990,7 +1006,7 @@ static std::atomic<bool> s_showStats{ false }; /* the hotkey toggles it */
  static float s_statsScale = 2.0f;
  static const float s_statsLineHeight = static_cast<float>(SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE) + 2.0f;
  static bool s_vsync = true;
@@ -1856,7 +1972,7 @@ index 1e0076e9e..7e404ff33 100644
  static bool s_presenter = true;
  #else
  static bool s_presenter = false;
-@@ -1021,7 +1026,7 @@ bool SdlWindow::vsync()
+@@ -1021,7 +1037,7 @@ bool SdlWindow::vsync()
  
  void SdlWindow::setPresenter(bool enable)
  {
@@ -1865,7 +1981,7 @@ index 1e0076e9e..7e404ff33 100644
  	s_presenter = enable;
  #else
  	(void)enable;
-@@ -1060,7 +1065,7 @@ bool SdlWindow::hasPresenter() const
+@@ -1060,7 +1076,7 @@ bool SdlWindow::hasPresenter() const
  
  void* SdlWindow::presentHandle() const
  {
@@ -1874,7 +1990,7 @@ index 1e0076e9e..7e404ff33 100644
  	if (_presenter)
  		return _presenter->waitHandle();
  #endif
-@@ -1069,7 +1074,7 @@ void* SdlWindow::presentHandle() const
+@@ -1069,7 +1085,7 @@ void* SdlWindow::presentHandle() const
  
  bool SdlWindow::copyPending() const
  {
@@ -1883,7 +1999,7 @@ index 1e0076e9e..7e404ff33 100644
  	if (_presenter)
  		return _presenter->copyPending();
  #endif
-@@ -1078,7 +1083,7 @@ bool SdlWindow::copyPending() const
+@@ -1078,7 +1094,7 @@ bool SdlWindow::copyPending() const
  
  void* SdlWindow::copyHandle() const
  {
@@ -1892,7 +2008,7 @@ index 1e0076e9e..7e404ff33 100644
  	if (_presenter)
  		return _presenter->copyHandle();
  #endif
-@@ -1102,7 +1107,7 @@ void SdlWindow::presentSlot()
+@@ -1102,7 +1118,7 @@ void SdlWindow::presentSlot()
  
  void SdlWindow::presenterPresent(const std::vector<SDL_Rect>& damage)
  {
@@ -1901,7 +2017,7 @@ index 1e0076e9e..7e404ff33 100644
  	const auto drawStart = SDL_GetTicksNS();
  
  	/* Only a cursor moved: no frame for the stats or the server's timing. */
-@@ -1177,7 +1182,7 @@ void SdlWindow::setPresentTimingChannel(WwDisplayClientContext* ww)
+@@ -1177,7 +1193,7 @@ void SdlWindow::setPresentTimingChannel(WwDisplayClientContext* ww)
   * twice a second. Without vsync there is no vblank to line up with. */
  void SdlWindow::recordPresentTiming()
  {
@@ -1910,7 +2026,7 @@ index 1e0076e9e..7e404ff33 100644
  	auto ww = s_presentTiming.load();
  	if (!ww || !s_vsync || !vblank())
  		return;
-@@ -1229,11 +1234,17 @@ void SdlWindow::recordPresentTiming()
+@@ -1229,11 +1245,17 @@ void SdlWindow::recordPresentTiming()
  
  SdlWin32VBlank* SdlWindow::vblank()
  {
@@ -1931,7 +2047,7 @@ index 1e0076e9e..7e404ff33 100644
  		if (hwnd)
  			_vblank = std::make_unique<SdlWin32VBlank>(hwnd);
  	}
-@@ -1243,7 +1254,7 @@ SdlWin32VBlank* SdlWindow::vblank()
+@@ -1243,7 +1265,7 @@ SdlWin32VBlank* SdlWindow::vblank()
  
  double SdlWindow::refreshPeriodMs()
  {
@@ -1940,7 +2056,7 @@ index 1e0076e9e..7e404ff33 100644
  	if (const auto us = vblank() ? _vblank->periodUs() : -1; us > 0)
  		return us / 1000.0;
  #endif
-@@ -1275,7 +1286,7 @@ void SdlWindow::setCursorPosition(SDL_Point pos, bool visible, Uint64 deadlineNs
+@@ -1275,7 +1297,7 @@ void SdlWindow::setCursorPosition(SDL_Point pos, bool visible, Uint64 deadlineNs
  
  void SdlWindow::cursorPresent([[maybe_unused]] Uint64 nowNs, [[maybe_unused]] Uint64& nextNs)
  {
@@ -1949,7 +2065,7 @@ index 1e0076e9e..7e404ff33 100644
  	std::unique_lock lock(_cursorLock);
  	if (!_presenter || !_cursor.changed)
  		return;
-@@ -1302,7 +1313,7 @@ bool SdlWindow::setToneMap(bool enable)
+@@ -1302,7 +1324,7 @@ bool SdlWindow::setToneMap(bool enable)
  
  bool SdlWindow::takeRedrawRequest()
  {
@@ -1958,7 +2074,7 @@ index 1e0076e9e..7e404ff33 100644
  	if (_presenter && _presenter->takeRedrawRequest())
  	{
  		/* It lost the notification and the cursor with its device. */
-@@ -1419,7 +1430,7 @@ void SdlWindow::commitFrameStats()
+@@ -1419,7 +1441,7 @@ void SdlWindow::commitFrameStats()
  void SdlWindow::addFrameSample(FrameStats::Sample sample, [[maybe_unused]] Uint64 readyNs)
  {
  	auto& fs = _frameStats;
@@ -1967,7 +2083,7 @@ index 1e0076e9e..7e404ff33 100644
  	const auto periodMs = s_vsync ? refreshPeriodMs() : 0.0;
  	if (periodMs > 0.0)
  	{
-@@ -1506,7 +1517,7 @@ SDL_FRect SdlWindow::statsBox() const
+@@ -1506,7 +1528,7 @@ SDL_FRect SdlWindow::statsBox() const
  		     static_cast<float>(_statsText.size()) * s_statsLineHeight + 6.0f };
  }
  
@@ -1976,7 +2092,7 @@ index 1e0076e9e..7e404ff33 100644
  /* A Material surface: colours 0xRRGGBB, sizes in multiples of the font
   * size. */
  struct BoxStyle
-@@ -1535,13 +1546,12 @@ struct TextLabel
+@@ -1535,13 +1557,12 @@ struct TextLabel
   * premultiplied BGRA32. The surface holds only the text; the presenter draws
   * the box and shadow under it from the SDL_D3D11_OVERLAY_* properties. The
   * box starts marginX/marginY from the top left, or further if the shadow
@@ -1992,7 +2108,7 @@ index 1e0076e9e..7e404ff33 100644
                float scale, float marginX, float marginY, const BoxStyle& style,
                const std::vector<SdlTextColor>& colors = {},
                const std::function<int(const std::vector<SDL_Rect>&)>& minTextW = {},
-@@ -1560,34 +1570,17 @@ renderTextBox(const std::vector<std::string>& lines, const wchar_t* face, float
+@@ -1560,34 +1581,17 @@ renderTextBox(const std::vector<std::string>& lines, const wchar_t* face, float
  
  	std::vector<std::wstring> wide;
  	for (const auto& line : lines)
@@ -2032,7 +2148,7 @@ index 1e0076e9e..7e404ff33 100644
  	}
  	const auto split = [](const std::wstring& line)
  	{
-@@ -1600,16 +1593,14 @@ renderTextBox(const std::vector<std::string>& lines, const wchar_t* face, float
+@@ -1600,16 +1604,14 @@ renderTextBox(const std::vector<std::string>& lines, const wchar_t* face, float
  	std::vector<int> lineW;
  	for (const auto& line : wide)
  	{
@@ -2054,7 +2170,7 @@ index 1e0076e9e..7e404ff33 100644
  	}
  	std::vector<SDL_Rect> rects;
  	for (size_t x = 0; x < lineW.size(); x++)
-@@ -1632,54 +1623,34 @@ renderTextBox(const std::vector<std::string>& lines, const wchar_t* face, float
+@@ -1632,54 +1634,34 @@ renderTextBox(const std::vector<std::string>& lines, const wchar_t* face, float
  	{
  		if ((c.line >= wide.size()) || (c.begin > c.end) || (c.end > wide[c.line].size()))
  			continue;
@@ -2120,7 +2236,7 @@ index 1e0076e9e..7e404ff33 100644
  				Uint32 rgb = style.text;
  				if (ink != 0)
  					for (const auto& t : tints)
-@@ -1705,15 +1676,8 @@ renderTextBox(const std::vector<std::string>& lines, const wchar_t* face, float
+@@ -1705,15 +1687,8 @@ renderTextBox(const std::vector<std::string>& lines, const wchar_t* face, float
  			(void)SDL_SetFloatProperty(props, SDL_D3D11_OVERLAY_SHADOW_BLUR, blur);
  			(void)SDL_SetFloatProperty(props, SDL_D3D11_OVERLAY_SHADOW_DROP, drop);
  		}
@@ -2136,7 +2252,7 @@ index 1e0076e9e..7e404ff33 100644
  	return surface;
  }
  
-@@ -1848,7 +1812,7 @@ bool SdlWindow::setNotification([[maybe_unused]] const std::string& text,
+@@ -1848,7 +1823,7 @@ bool SdlWindow::setNotification([[maybe_unused]] const std::string& text,
                                  [[maybe_unused]] float fontSize, [[maybe_unused]] bool bottom,
                                  [[maybe_unused]] Uint32 color)
  {
@@ -2145,7 +2261,7 @@ index 1e0076e9e..7e404ff33 100644
  	if (!_presenter || ((text == _notificationText) && (color == _notificationColor)))
  		return false;
  	_notificationText = text;
-@@ -1865,7 +1829,7 @@ bool SdlWindow::setNotification([[maybe_unused]] const std::string& text,
+@@ -1865,7 +1840,7 @@ bool SdlWindow::setNotification([[maybe_unused]] const std::string& text,
  		}
  		auto style = s_snackbarStyle;
  		style.surface = color;
@@ -2154,7 +2270,7 @@ index 1e0076e9e..7e404ff33 100644
  		                        0.0f, 16.0f, style);
  	}
  
-@@ -1881,7 +1845,7 @@ bool SdlWindow::setNotification([[maybe_unused]] const std::string& text,
+@@ -1881,7 +1856,7 @@ bool SdlWindow::setNotification([[maybe_unused]] const std::string& text,
  
  void SdlWindow::updatePresenterOverlay([[maybe_unused]] bool wait)
  {
@@ -2163,7 +2279,7 @@ index 1e0076e9e..7e404ff33 100644
  	auto job = overlayJob();
  	if (!job)
  		return;
-@@ -1900,7 +1864,7 @@ void SdlWindow::updatePresenterOverlay([[maybe_unused]] bool wait)
+@@ -1900,7 +1875,7 @@ void SdlWindow::updatePresenterOverlay([[maybe_unused]] bool wait)
  
  void SdlWindow::applyOverlay()
  {
@@ -2172,7 +2288,7 @@ index 1e0076e9e..7e404ff33 100644
  	if (!_overlayWorker)
  		return;
  	auto surface = _overlayWorker->take();
-@@ -1912,7 +1876,7 @@ void SdlWindow::applyOverlay()
+@@ -1912,7 +1887,7 @@ void SdlWindow::applyOverlay()
  
  std::function<SDL_Surface*()> SdlWindow::overlayJob()
  {
@@ -2181,7 +2297,7 @@ index 1e0076e9e..7e404ff33 100644
  	if (_statsText.empty())
  		return {};
  
-@@ -2014,7 +1978,7 @@ std::function<SDL_Surface*()> SdlWindow::overlayJob()
+@@ -2014,7 +1989,7 @@ std::function<SDL_Surface*()> SdlWindow::overlayJob()
  				labels.push_back({ L"stages", x, graphs.stages.y + graphs.stages.h });
  				return textRight - left;
  			};
@@ -2190,7 +2306,7 @@ index 1e0076e9e..7e404ff33 100644
  		                             colors, layout, labels);
  		if (surface && (graphs.points.w > 0))
  			drawStatsGraphs(surface, graphs, history);
-@@ -2047,7 +2011,7 @@ void SdlWindow::syncStatsToggle()
+@@ -2047,7 +2022,7 @@ void SdlWindow::syncStatsToggle()
  	_statsTable = 0;
  	if (on)
  		_statsText.emplace_back("stats: waiting for frames");
@@ -2199,7 +2315,7 @@ index 1e0076e9e..7e404ff33 100644
  	if (_overlayWorker)
  		SDL_DestroySurface(_overlayWorker->take());
  	if (_presenter && on)
-@@ -2084,7 +2048,7 @@ bool SdlWindow::updateStats()
+@@ -2084,7 +2059,7 @@ bool SdlWindow::updateStats()
  		_statsColors.clear();
  		bool shared = false; /* drawn from a texture the guest or its host also has */
  		std::string moved;   /* who moved the changed pixels */
@@ -2208,7 +2324,7 @@ index 1e0076e9e..7e404ff33 100644
  		if (_presenter)
  		{
  			using Path = SdlD3D11Presenter::UploadPath;
-@@ -2140,7 +2104,7 @@ bool SdlWindow::updateStats()
+@@ -2140,7 +2115,7 @@ bool SdlWindow::updateStats()
  			mode += buffer;
  		}
  		mode += (vsync != 0) ? ", vsync" : ", no vsync";
@@ -2217,6 +2333,18 @@ index 1e0076e9e..7e404ff33 100644
  		if (_presenter)
  			mode += std::string("   ") + _presenter->colorSpaceName() + ", " +
  			        _presenter->compositionMode();
+@@ -2737,7 +2712,10 @@ static SDL_Window* createDummy(SDL_DisplayID id)
+ 
+ rdpMonitor SdlWindow::query(SDL_DisplayID id, bool forceAsPrimary)
+ {
+-	if (sdl::utils::isWaylandDriver() || sdl::utils::isX11Driver() || sdl::utils::isWindowsDriver())
++	/* On macOS a full screen dummy window takes a while to leave, and until then the system refuses
++	 * to make the real window full screen (/f). */
++	if (sdl::utils::isWaylandDriver() || sdl::utils::isX11Driver() ||
++	    sdl::utils::isWindowsDriver() || sdl::utils::isCocoaDriver())
+ 		return queryDisplay(id, forceAsPrimary);
+ 
+ 	std::unique_ptr<SDL_Window, void (*)(SDL_Window*)> window(createDummy(id), SDL_DestroyWindow);
 diff --git a/client/SDL/SDL3/sdl_window.hpp b/client/SDL/SDL3/sdl_window.hpp
 index f94cca06f..1af9a8c24 100644
 --- a/client/SDL/SDL3/sdl_window.hpp

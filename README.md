@@ -147,7 +147,9 @@ viewer        # host terminal 3, also in `nix develop`, in the directory where t
 ```
 
 - The guest's display takes the size and refresh rate of the viewer's window.
-- Hold right Command and right Shift for the viewer's hotkeys: H lists them, N adds a window that is another monitor for the guest, X removes it, Return toggles fullscreen, and A shows the frame rate and latency.
+- Hold right Command and right Shift for the viewer's hotkeys: H lists them, N adds a window that is another monitor for the guest, X removes it, Return toggles fullscreen, G releases or captures the keyboard and mouse, and A shows the frame rate and latency.
+- `viewer /f` starts in fullscreen.
+- While the mouse is in the window, the guest gets all shortcuts, also Command+Tab and those of Mission Control. The hot corners of the Mac still work. With `viewer /f /mouse:relative`, the mouse stays in the guest, and the hot corners no longer react.
 - The clipboard and sound work in both systems. The guest gets the Mac's microphone with `viewer /microphone`.
 - The Mac stays awake while a program in the guest asks for that, for example a video player.
 - If the VM or `wulkan-host` restarts, the viewer connects again.
