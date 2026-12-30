@@ -181,7 +181,7 @@
 
       # KosmicKrisp, Mesa's Vulkan driver on Metal, for wulkan-host. From Mesa's
       # main branch, because 26.3 has no geometry shaders, and with them zink
-      # offers OpenGL 3.3 instead of 2.1.
+      # offers OpenGL 4.6 instead of 2.1.
       kosmickrisp =
         (darwin.mesa.override {
           galliumDrivers = [ ];
@@ -202,6 +202,7 @@
               # Includes nixpkgs' patch for the clang-libdir option.
               ./patches/mesa-kosmickrisp-shared-images.patch
               ./patches/mesa-kosmickrisp-texture-import.patch
+              ./patches/mesa-kosmickrisp-rgb32-texel-buffers.patch
             ];
             mesonFlags = old.mesonFlags ++ [
               "-Dopengl=false"

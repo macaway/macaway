@@ -1,0 +1,314 @@
+kosmickrisp: support R32G32B32 uniform texel buffers on all GPUs
+
+Metal has texture buffers with 96-bit texels only since Apple family 11. On older GPUs,
+the descriptor of such a view has the buffer's address, and shaders read the texels from
+there. zink needs these formats for OpenGL 4.0 and later.
+
+diff --git a/src/kosmickrisp/vulkan/kk_buffer_view.c b/src/kosmickrisp/vulkan/kk_buffer_view.c
+index a25e703..32634c5 100644
+--- a/src/kosmickrisp/vulkan/kk_buffer_view.c
++++ b/src/kosmickrisp/vulkan/kk_buffer_view.c
+@@ -20,6 +20,15 @@
+ 
+ #include "vk_format.h"
+ 
++static bool
++is_emulated_rgb32(const struct kk_physical_device *pdev, VkFormat format)
++{
++   return kk_emulates_rgb32_texel_buffers(pdev) &&
++          (format == VK_FORMAT_R32G32B32_UINT ||
++           format == VK_FORMAT_R32G32B32_SINT ||
++           format == VK_FORMAT_R32G32B32_SFLOAT);
++}
++
+ VkFormatFeatureFlags2
+ kk_get_buffer_format_features(struct kk_physical_device *pdev,
+                               VkFormat vk_format)
+@@ -46,6 +55,9 @@ kk_get_buffer_format_features(struct kk_physical_device *pdev,
+          features |= VK_FORMAT_FEATURE_2_STORAGE_TEXEL_BUFFER_ATOMIC_BIT;
+    }
+ 
++   if (is_emulated_rgb32(pdev, vk_format))
++      features |= VK_FORMAT_FEATURE_2_UNIFORM_TEXEL_BUFFER_BIT;
++
+    if (kk_vbo_supports_format(p_format))
+       features |= VK_FORMAT_FEATURE_2_VERTEX_BUFFER_BIT;
+ 
+@@ -63,6 +75,15 @@ kk_CreateBufferView(VkDevice _device, const VkBufferViewCreateInfo *pCreateInfo,
+    if (!view)
+       return vk_error(dev, VK_ERROR_OUT_OF_HOST_MEMORY);
+ 
++   struct kk_buffer *buffer =
++      container_of(view->vk.buffer, struct kk_buffer, vk);
++
++   if (is_emulated_rgb32(kk_device_physical(dev), view->vk.format)) {
++      view->rgb32_addr = vk_buffer_address(&buffer->vk, view->vk.offset);
++      *pBufferView = kk_buffer_view_to_handle(view);
++      return VK_SUCCESS;
++   }
++
+    enum pipe_format p_format = vk_format_to_pipe_format(view->vk.format);
+    const struct kk_va_format *supported_format = kk_get_va_format(p_format);
+ 
+@@ -97,8 +118,6 @@ kk_CreateBufferView(VkDevice _device, const VkBufferViewCreateInfo *pCreateInfo,
+          },
+       .linear_stride_B = view->vk.range,
+    };
+-   struct kk_buffer *buffer =
+-      container_of(view->vk.buffer, struct kk_buffer, vk);
+    view->mtl_texel_buffer_handle = mtl_new_texture_with_descriptor_linear(
+       buffer->metal.handle, &layout,
+       kk_buffer_mtl_offset(buffer, view->vk.offset));
+diff --git a/src/kosmickrisp/vulkan/kk_buffer_view.h b/src/kosmickrisp/vulkan/kk_buffer_view.h
+index 8a995ea..bd39a86 100644
+--- a/src/kosmickrisp/vulkan/kk_buffer_view.h
++++ b/src/kosmickrisp/vulkan/kk_buffer_view.h
+@@ -8,21 +8,31 @@
+ #ifndef KK_BUFFER_VIEW_H
+ #define KK_BUFFER_VIEW_H 1
+ 
++#include "kk_physical_device.h"
+ #include "kk_private.h"
+ 
+ #include "kosmickrisp/bridge/mtl_types.h"
+ 
+ #include "vk_buffer_view.h"
+ 
+-struct kk_physical_device;
+-
+ VkFormatFeatureFlags2
+ kk_get_buffer_format_features(struct kk_physical_device *pdev, VkFormat format);
+ 
++/* Metal has 96-bit texture buffers only since Apple family 11 */
++static inline bool
++kk_emulates_rgb32_texel_buffers(const struct kk_physical_device *pdev)
++{
++   return pdev->info.gpu_apple_family < 11;
++}
++
+ struct kk_buffer_view {
+    struct vk_buffer_view vk;
+    mtl_texture *mtl_texel_buffer_handle;
+    uint64_t texel_buffer_gpu_id;
++
++   /* Address of the first texel if shaders read the buffer directly, else 0.
++    * Such a view has no Metal texture. */
++   uint64_t rgb32_addr;
+ };
+ 
+ VK_DEFINE_NONDISP_HANDLE_CASTS(kk_buffer_view, vk.base, VkBufferView,
+diff --git a/src/kosmickrisp/vulkan/kk_descriptor_set.c b/src/kosmickrisp/vulkan/kk_descriptor_set.c
+index c817d18..bee8baf 100644
+--- a/src/kosmickrisp/vulkan/kk_descriptor_set.c
++++ b/src/kosmickrisp/vulkan/kk_descriptor_set.c
+@@ -229,14 +229,19 @@ write_buffer_view_desc(struct kk_descriptor_set *set,
+                        const VkBufferView bufferView, uint32_t binding,
+                        uint32_t elem)
+ {
+-   struct kk_storage_image_descriptor desc = {};
++   struct kk_texel_buffer_descriptor desc = {};
+    if (bufferView != VK_NULL_HANDLE) {
+       VK_FROM_HANDLE(kk_buffer_view, view, bufferView);
+ 
+-      assert(view->mtl_texel_buffer_handle);
+-      assert(view->texel_buffer_gpu_id);
++      if (view->rgb32_addr) {
++         desc.rgb32_addr = view->rgb32_addr;
++         desc.rgb32_elements = view->vk.elements;
++      } else {
++         assert(view->mtl_texel_buffer_handle);
++         assert(view->texel_buffer_gpu_id);
+ 
+-      desc.image_gpu_resource_id = view->texel_buffer_gpu_id;
++         desc.image_gpu_resource_id = view->texel_buffer_gpu_id;
++      }
+    }
+    write_desc(set, binding, elem, &desc, sizeof(desc));
+ }
+diff --git a/src/kosmickrisp/vulkan/kk_descriptor_set_layout.c b/src/kosmickrisp/vulkan/kk_descriptor_set_layout.c
+index 74f9d5e..552b2d2 100644
+--- a/src/kosmickrisp/vulkan/kk_descriptor_set_layout.c
++++ b/src/kosmickrisp/vulkan/kk_descriptor_set_layout.c
+@@ -44,6 +44,9 @@ kk_descriptor_stride_align_for_type(
+ 
+    case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+    case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
++      *stride = *alignment = sizeof(struct kk_texel_buffer_descriptor);
++      break;
++
+    case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+       *stride = *alignment = sizeof(struct kk_storage_image_descriptor);
+       break;
+diff --git a/src/kosmickrisp/vulkan/kk_descriptor_types.h b/src/kosmickrisp/vulkan/kk_descriptor_types.h
+index 3c0f8b8..8e73a29 100644
+--- a/src/kosmickrisp/vulkan/kk_descriptor_types.h
++++ b/src/kosmickrisp/vulkan/kk_descriptor_types.h
+@@ -41,6 +41,24 @@ struct kk_storage_image_descriptor {
+ static_assert(sizeof(struct kk_storage_image_descriptor) == 8,
+               "kk_storage_image_descriptor has no holes");
+ 
++/* Storage texel buffers only use the image. See
++ * kk_nir_lower_rgb32_texel_buffers() for the other members.
++ */
++struct kk_texel_buffer_descriptor {
++   uint64_t image_gpu_resource_id;
++   uint64_t rgb32_addr;
++   uint32_t rgb32_elements; /* 0 if the view has an image */
++   uint32_t pad_to_power_2[3];
++};
++
++static_assert(sizeof(struct kk_texel_buffer_descriptor) == 32,
++              "kk_texel_buffer_descriptor has no holes");
++static_assert(offsetof(struct kk_texel_buffer_descriptor,
++                       image_gpu_resource_id) ==
++                 offsetof(struct kk_storage_image_descriptor,
++                          image_gpu_resource_id),
++              "image intrinsics do not distinguish images and texel buffers");
++
+ /* This has to match nir_address_format_64bit_bounded_global */
+ struct kk_buffer_address {
+    uint64_t base_addr;
+diff --git a/src/kosmickrisp/vulkan/kk_nir_lower_rgb32_texel_buffers.c b/src/kosmickrisp/vulkan/kk_nir_lower_rgb32_texel_buffers.c
+new file mode 100644
+index 0000000..487a052
+--- /dev/null
++++ b/src/kosmickrisp/vulkan/kk_nir_lower_rgb32_texel_buffers.c
+@@ -0,0 +1,91 @@
++/*
++ * Copyright 2026 Oliver Bestmann
++ * SPDX-License-Identifier: MIT
++ */
++#include "kk_descriptor_types.h"
++#include "kk_shader.h"
++
++#include "nir.h"
++#include "nir_builder.h"
++
++static nir_def *
++load_desc(nir_builder *b, nir_def *desc_addr, unsigned bit_size,
++          unsigned offset_B)
++{
++   return nir_build_load_global_constant(
++      b, 1, bit_size, nir_iadd_imm(b, desc_addr, offset_B),
++      .align_mul = bit_size / 8, .access = ACCESS_CAN_SPECULATE);
++}
++
++static nir_def *
++fetch_rgb32(nir_builder *b, nir_tex_instr *tex, nir_def *desc_addr,
++            nir_def *elements)
++{
++   nir_def *index =
++      nir_u2u32(b, nir_channel(b, nir_get_tex_src(tex, nir_tex_src_coord), 0));
++   nir_def *base =
++      load_desc(b, desc_addr, 64,
++                offsetof(struct kk_texel_buffer_descriptor, rgb32_addr));
++   nir_def *addr =
++      nir_iadd(b, base, nir_imul_imm(b, nir_u2u64(b, index), 3 * 4));
++
++   nir_push_if(b, nir_ult(b, index, elements));
++   nir_def *texel = nir_load_global_constant(b, 3, 32, addr);
++   nir_push_else(b, NULL);
++   nir_def *zero = nir_imm_zero(b, 3, 32);
++   nir_pop_if(b, NULL);
++   texel = nir_if_phi(b, texel, zero);
++
++   nir_alu_type type = nir_alu_type_get_base_type(tex->dest_type);
++   nir_def *one =
++      type == nir_type_float ? nir_imm_float(b, 1.0f) : nir_imm_int(b, 1);
++   texel = nir_vec4(b, nir_channel(b, texel, 0), nir_channel(b, texel, 1),
++                    nir_channel(b, texel, 2), one);
++   return nir_convert_to_bit_size(
++      b, nir_trim_vector(b, texel, tex->def.num_components), type,
++      tex->def.bit_size);
++}
++
++static bool
++lower(nir_builder *b, nir_tex_instr *tex, UNUSED void *data)
++{
++   if (tex->sampler_dim != GLSL_SAMPLER_DIM_BUF)
++      return false;
++
++   assert(tex->op == nir_texop_txf || tex->op == nir_texop_txs);
++   assert(!tex->is_sparse);
++
++   /* Descriptor lowering loaded the handle from the descriptor's address */
++   nir_def *handle = nir_get_tex_src(tex, nir_tex_src_texture_handle);
++   nir_def *desc_addr = nir_def_as_intrinsic(handle)->src[0].ssa;
++
++   b->cursor = nir_before_instr(&tex->instr);
++   nir_def *elements =
++      load_desc(b, desc_addr, 32,
++                offsetof(struct kk_texel_buffer_descriptor, rgb32_elements));
++
++   nir_push_if(b, nir_ine_imm(b, elements, 0));
++   nir_def *rgb32 = tex->op == nir_texop_txs
++                       ? nir_u2uN(b, elements, tex->def.bit_size)
++                       : fetch_rgb32(b, tex, desc_addr, elements);
++   nir_push_else(b, NULL);
++   nir_def *other = nir_instr_def(nir_instr_clone(b->shader, &tex->instr));
++   nir_builder_instr_insert(b, nir_def_instr(other));
++   nir_pop_if(b, NULL);
++
++   nir_def_replace(&tex->def, nir_if_phi(b, rgb32, other));
++   return true;
++}
++
++/* Metal has no texture buffers with 96-bit texels before Apple family 11. The
++ * format is only known when the descriptor is written, so every access to a
++ * uniform texel buffer checks the descriptor, and reads such texels directly
++ * from the buffer. Must run after descriptor lowering, and before
++ * kk_nir_lower_textures() turns size queries of storage texel buffers, which
++ * have no such formats, into texture instructions.
++ */
++bool
++kk_nir_lower_rgb32_texel_buffers(nir_shader *nir)
++{
++   return nir_shader_tex_pass(nir, lower, nir_metadata_none, NULL);
++}
+diff --git a/src/kosmickrisp/vulkan/kk_shader.c b/src/kosmickrisp/vulkan/kk_shader.c
+index f2c65fa..6aec9fe 100644
+--- a/src/kosmickrisp/vulkan/kk_shader.c
++++ b/src/kosmickrisp/vulkan/kk_shader.c
+@@ -7,6 +7,7 @@
+ 
+ #include "kk_shader.h"
+ 
++#include "kk_buffer_view.h"
+ #include "kk_cmd_buffer.h"
+ #include "kk_debug.h"
+ #include "kk_descriptor_set_layout.h"
+@@ -833,6 +834,9 @@ kk_lower_nir(struct kk_device *dev, nir_shader *nir, bool emulated_stage,
+    if (!(pdev->settings.disabled_workarounds & BITFIELD64_BIT(18)))
+       NIR_PASS(_, nir, kk_nir_add_device_barrier_workaround);
+ 
++   if (kk_emulates_rgb32_texel_buffers(pdev))
++      NIR_PASS(_, nir, kk_nir_lower_rgb32_texel_buffers);
++
+    NIR_PASS(_, nir, kk_nir_lower_textures);
+ 
+    if (features & KK_FEAT_NULL_DESCRIPTOR)
+diff --git a/src/kosmickrisp/vulkan/kk_shader.h b/src/kosmickrisp/vulkan/kk_shader.h
+index 7a26615..b94072f 100644
+--- a/src/kosmickrisp/vulkan/kk_shader.h
++++ b/src/kosmickrisp/vulkan/kk_shader.h
+@@ -201,6 +201,8 @@ bool kk_nir_lower_null_images(nir_shader *nir);
+ 
+ bool kk_nir_lower_textures(nir_shader *nir);
+ 
++bool kk_nir_lower_rgb32_texel_buffers(nir_shader *nir);
++
+ bool kk_nir_lower_vs_multiview(nir_shader *nir, uint32_t view_mask);
+ bool kk_nir_lower_fs_multiview(nir_shader *nir, uint32_t view_mask);
+ 
+diff --git a/src/kosmickrisp/vulkan/meson.build b/src/kosmickrisp/vulkan/meson.build
+index 6f848f9..2c469b8 100644
+--- a/src/kosmickrisp/vulkan/meson.build
++++ b/src/kosmickrisp/vulkan/meson.build
+@@ -93,6 +93,7 @@ kk_files = files(
+   'kk_nir_lower_image_view_min_lod.c',
+   'kk_nir_lower_multiview.c',
+   'kk_nir_lower_null_images.c',
++  'kk_nir_lower_rgb32_texel_buffers.c',
+   'kk_nir_lower_textures.c',
+   'kk_nir_lower_vbo.h',
+   'kk_nir_lower_vbo.c',
