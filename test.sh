@@ -53,9 +53,9 @@ timeout 60 vulkaninfo --summary | grep deviceName
 timeout 60 wulkan-dmabuf-test
 unset VK_DRIVER_FILES
 # zink only uses lavapipe if told so. The session restarts until it works.
-systemctl edit --runtime --stdin weaselway-session <<< $'[Service]\nEnvironment=LIBGL_ALWAYS_SOFTWARE=1'
+systemctl edit --runtime --stdin macaway-session <<< $'[Service]\nEnvironment=LIBGL_ALWAYS_SOFTWARE=1'
 for _ in $(seq 60); do [ -S /run/user/1000/wayland-0 ] && break; sleep 1; done
-echo desktop=$(systemctl is-active weaselway-session) wayland=$(ls /run/user/1000 | grep -x wayland-0)
+echo desktop=$(systemctl is-active macaway-session) wayland=$(ls /run/user/1000 | grep -x wayland-0)
 EOG
 fi
 

@@ -101,10 +101,10 @@ Without `VM_KERNEL`, the VM boots libkrun's kernel. `VM_POOL` is the memory for 
 
 This repository has two flakes:
 
-- The workvm flake in the root has the programs for the host, the kernel, and the NixOS module `nixosModules.default` (`nixos.nix`), which has what every guest needs: the disk, vsock, USB, and wulkan with the weaselway session.
+- The workvm flake in the root has the programs for the host, the kernel, and the NixOS module `nixosModules.default` (`nixos.nix`), which has what every guest needs: the disk, vsock, USB, and wulkan with the macaway session (`macaway/`).
 - The system flake in `system/` imports that module. `system/configuration.nix` has the rest: GNOME, programs, and users.
 
-The patches of this project are in `patches/`, named after the program that they change. `weaselway/patches/` has the copies from weaselway.
+The patches of this project are in `patches/`, named after the program that they change. `patches/weaselway/` has the copies from weaselway.
 
 The image has `system/` as `/etc/nixos`, with a copy of the workvm flake in `/etc/nixos/workvm`. To change the system, edit `/etc/nixos/configuration.nix` in the VM and rebuild:
 
@@ -205,32 +205,32 @@ The viewer is the SDL client of [weaselway's FreeRDP](https://github.com/weaselw
 The pictures reach the Mac's screen without a copy:
 
 1. The shell draws into an image that `wulkan-host` places on an IOSurface (memory that macOS programs can share).
-2. `weaselwayd/` in the guest sends the number of the image to the viewer over vsock (port 3389, the socket `vsock-rdp.sock`). It speaks RDP with some extra messages, and also carries input, the clipboard, and sound. It is weaselway's daemon without the parts that copy frames and the parts for WSL.
+2. `macawayd/` in the guest sends the number of the image to the viewer over vsock (port 3389, the socket `vsock-rdp.sock`). It speaks RDP with some extra messages, and also carries input, the clipboard, and sound. It is weaselway's daemon without the parts that copy frames.
 3. The viewer asks `wulkan-host` for the IOSurface of that number (socket `wulkan-surfaces.sock`), and draws its window with it.
 4. The viewer reports the time of the screen's refreshes, and the guest's virtual display follows them. The shell gets the image back when the viewer no longer reads it.
 
 macOS lets every program of the Mac open these IOSurfaces by their number, so other local programs could read the guest's screen.
 
-The session comes from [weaselway](https://github.com/weaselway/weaselway). `weaselway/` has its NixOS module, its overlay, its start script, and its patches to Mesa and to the compositors (mutter, KWin, Hyprland), without the parts for WSL. The patches are for the versions in the locked nixpkgs. If an update of nixpkgs breaks them, copy the matching ones from weaselway's `patches/`. `system/configuration.nix` has the settings of this VM.
+`macaway/` has the session: a NixOS module, an overlay, and a start script, based on those of [weaselway](https://github.com/weaselway/weaselway). `patches/weaselway/` has weaselway's patches to Mesa and to the compositors (mutter, KWin, Hyprland). The patches are for the versions in the locked nixpkgs. If an update of nixpkgs breaks them, copy the matching ones from weaselway's `patches/`. `system/configuration.nix` has the settings of this VM.
 
 - The shell and OpenGL programs use zink (Mesa's OpenGL on Vulkan) on Venus. GTK programs use Venus directly.
 - Programs pass their windows to the shell, and the shell its frames to the display, as dma-bufs (handles to GPU memory). The pictures stay in GPU memory.
 - `mesa-zink-modifier-features.patch` makes zink use the features of an image's own memory layout. Without it, zink treats shared images as not renderable, because KosmicKrisp cannot render to linear ones.
 - `mutter-background-monitors-changed.patch` redraws the workspace backgrounds in the overview when the window size changes.
 
-To change the session, set `weaselway.session` in `/etc/nixos/configuration.nix`, or start another one by hand as the user `user`:
+To change the session, set `macaway.session` in `/etc/nixos/configuration.nix`, or start another one by hand as the user `user`:
 
 ```sh
-ww-start-session stop
-ww-start-session gnome-shell   # or gnome, plasma, kwin, custom
+mw-start-session stop
+mw-start-session gnome-shell   # or gnome, plasma, kwin, custom
 ```
 
-`custom` starts the program `custom-weaselway-session`, for example a script that ends in `exec sway`. Plasma needs `services.desktopManager.plasma6.enable`.
+`custom` starts the program `custom-macaway-session`, for example a script that ends in `exec sway`. Plasma needs `services.desktopManager.plasma6.enable`.
 
-To see whether it runs, use `systemctl status weaselway-session` and `journalctl _UID=1000`. With lavapipe on the host, the session needs `LIBGL_ALWAYS_SOFTWARE=1`:
+To see whether it runs, use `systemctl status macaway-session` and `journalctl _UID=1000`. With lavapipe on the host, the session needs `LIBGL_ALWAYS_SOFTWARE=1`:
 
 ```sh
-systemctl edit --runtime --stdin weaselway-session <<< $'[Service]\nEnvironment=LIBGL_ALWAYS_SOFTWARE=1'
+systemctl edit --runtime --stdin macaway-session <<< $'[Service]\nEnvironment=LIBGL_ALWAYS_SOFTWARE=1'
 ```
 
 ### How the host works
@@ -242,11 +242,11 @@ The host is virglrenderer's Venus renderer (the part of QEMU's virtio-gpu that r
 - If all memory of the GPU is host-visible, the guest gets an additional memory type that is not. Otherwise everything would be in the pool, where KosmicKrisp cannot place images with optimal tiling.
 - The guest's dma-buf and DRM format modifier extensions are implemented with these two. The modifier `0x7000000000000002` marks images that `card0` accepts for display. On macOS their memory is an IOSurface, which the viewer can open.
 
-The image builds `wulkan.ko` and the daemon `wulkand` for the flake's kernel, patched with `wulkan-linux-7.4.patch`. On boot, the `wulkand` service loads the module and waits for a host on vsock port 6432. Once one connects, `/dev/dri/renderD128` and a virtual display (`card0`) appear. With libkrun's kernel the service is skipped.
+The image builds `wulkan.ko` and the daemon `wulkand` for the flake's kernel, patched with `wulkand.patch` for that kernel and for this VM instead of WSL. On boot, the `wulkand` service loads the module and waits for a host on vsock port 6432. Once one connects, `/dev/dri/renderD128` and a virtual display (`card0`) appear. With libkrun's kernel the service is skipped.
 
-`vm` provides the two things wulkand needs: port 6432 as the socket `vsock-wulkan.sock`, and with `VM_POOL` set, a directory shared with the guest as memory that both sides map (the "pool", a virtiofs DAX window). The pool is at most 2 GiB (`weaselway.wulkan.poolSize`), shared by all guest programs.
+`vm` provides the two things wulkand needs: port 6432 as the socket `vsock-wulkan.sock`, and with `VM_POOL` set, a directory shared with the guest as memory that both sides map (the "pool", a virtiofs DAX window). The pool is at most 2 GiB (`macaway.wulkan.poolSize`), shared by all guest programs.
 
-To update wulkan or the renderer, run `nix flake update wulkan virglrenderer`. `virglrenderer-pool.patch` may need changes then.
+To update wulkan or the renderer, run `nix flake update wulkan virglrenderer`. The patches may need changes then. `freerdp-macos-viewer.patch`, `virglrenderer-pool.patch`, and `wulkand.patch` are the difference between the branch `macaway` of each fork and the revision in `flake.lock`.
 
 ## vsock
 

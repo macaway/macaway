@@ -1,0 +1,7 @@
+*.o
+/macawayd
+/macawayd-asan
+/*-protocol.[ch]
+/tests/test-*[a-z]
+!/tests/*.c
+/tests/*.edid

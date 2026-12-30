@@ -234,7 +234,7 @@
       });
 
       # The SDL client of FreeRDP, which draws the guest's frames with Metal.
-      # Only the features that weaselwayd in the guest uses.
+      # Only the features that macawayd in the guest uses.
       sdl-freerdp = darwin.stdenv.mkDerivation {
         name = "sdl-freerdp";
         src = freerdp;
@@ -281,7 +281,7 @@
         # Static libraries for other programs, with broken pkg-config files.
         postInstall = "rm -r $out/lib $out/include";
       };
-      # Shows the desktop of the VM started in the same directory. weaselwayd
+      # Shows the desktop of the VM started in the same directory. macawayd
       # asks for no login, but the client wants the arguments.
       viewer = darwin.writeShellScriptBin "viewer" ''
         exec ${sdl-freerdp}/bin/sdl-freerdp /v:"$PWD/vsock-rdp.sock" /u:dummy /d:dummy /p:dummy /sec:rdp \
@@ -305,7 +305,7 @@
       };
     in
     {
-      overlays.default = import ./weaselway/overlay.nix { inherit wulkan kernel; };
+      overlays.default = import ./macaway/overlay.nix { inherit wulkan kernel; };
       # Includes the overlay.
       nixosModules.default = nixpkgs.lib.modules.importApply ./nixos.nix { inherit self wulkan; };
 

@@ -383,14 +383,10 @@ connect_to_vm(struct wk_msg *msg, struct wk_hello *hello)
 
 /* The pool is in a directory the guest can write to: it must not lead us to another file. */
 static void *
-map_pool(const char *dir, const char *section, uint64_t size)
+map_pool(const char *dir, const char *name, uint64_t size)
 {
-   /* "WSL\<vm>\wslg\<file>", the file is in the shared directory */
-   const char *name = section;
-   for (const char *p = section; *p; p++) {
-      if (*p == '\\' || *p == '/')
-         name = p + 1;
-   }
+   if (strchr(name, '/'))
+      quit(1, "the pool's name is a path");
    if (snprintf(pool_path, sizeof(pool_path), "%s/%s", dir, name) >= (int)sizeof(pool_path))
       quit(1, "pool path too long");
 

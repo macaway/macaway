@@ -18,7 +18,7 @@
     "flakes"
   ];
 
-  weaselway = {
+  macaway = {
     enable = true;
     user = "user";
   };

@@ -29,7 +29,7 @@
 // wulkand in the guest listens on this port for its host (wulkan-host).
 #define VSOCK_WULKAN_PORT 6432
 #define VSOCK_WULKAN_SOCK "vsock-wulkan.sock"
-// weaselwayd in the guest listens on this port for the viewer (sdl-freerdp).
+// macawayd in the guest listens on this port for the viewer (sdl-freerdp).
 #define VSOCK_RDP_PORT 3389
 #define VSOCK_RDP_SOCK "vsock-rdp.sock"
 // sshd in the guest, for vm-shell. It asks for no password.
@@ -171,7 +171,7 @@ int main(int argc, char **argv) {
     const char *pool = getenv("VM_POOL");
     if (pool) {
         if (mkdir(pool, 0700) < 0 && errno != EEXIST) die(pool);
-        CHECK(krun_add_virtiofs3(ctx, "wslg", pool, POOL_WINDOW_SIZE, false));
+        CHECK(krun_add_virtiofs3(ctx, "wulkan", pool, POOL_WINDOW_SIZE, false));
     }
 
     CHECK(krun_add_disk(ctx, "root", disk, false));

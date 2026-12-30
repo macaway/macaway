@@ -1,0 +1,297 @@
+diff --git a/README.md b/README.md
+index f0f70af..b57f6e1 100644
+--- a/README.md
++++ b/README.md
+@@ -1,5 +1,7 @@
+ # wulkan
+ 
++This branch is for macaway, a Linux VM on macOS. The kernel module and `wulkand` run in that VM, not in WSL2. The directory with the pool is the virtiofs share `wulkan`, and the host side is the `wulkan-host` of macaway instead of `host/`. The text below describes the main branch.
++
+ wulkan runs Mesa's Venus (Vulkan over virtio-gpu) and Zink (OpenGL on Vulkan) in a WSL2 distro and renders with the Windows Vulkan driver. It needs no Hyper-V device and no admin rights on Windows. In the guest it needs root to load a kernel module.
+ 
+ ## How it works
+diff --git a/guest/wulkand.c b/guest/wulkand.c
+index 264b4ae..a5c5410 100644
+--- a/guest/wulkand.c
++++ b/guest/wulkand.c
+@@ -1,7 +1,7 @@
+ /*
+  * wulkand [pool size in MiB]
+  *
+- * Creates the pool file on the WSLg shared memory mount, waits for wulkan-host.exe on
++ * Creates the pool file in the directory that the host shares, waits for wulkan-host on
+  * vsock and hands both to the kernel module. Starts over when the host goes away.
+  */
+ #define _GNU_SOURCE
+@@ -24,12 +24,7 @@
+ #include "../proto/wulkan_ioctl.h"
+ #include "../proto/wulkan_proto.h"
+ 
+-/*
+- * When a terminal with other rights is opened (elevated or not), WSL unmounts
+- * every virtiofs share but those below this directory of its own.
+- */
+-#define WSL_MOUNTS "/run/wsl/virtiofs-mounts"
+-#define SHARE WSL_MOUNTS "/wulkan"
++#define SHARE "/run/wulkan"
+ #define FUSE_MAGIC 0x65735546
+ 
+ static void die(const char *what)
+@@ -44,27 +39,10 @@ static void mount_share(void)
+ 
+ 	if (!statfs(SHARE, &fs) && fs.f_type == FUSE_MAGIC)
+ 		return;
+-	mkdir("/run/wsl", 0755);
+-	mkdir(WSL_MOUNTS, 0755);
+ 	if (mkdir(SHARE, 0700) && errno != EEXIST)
+ 		die("mkdir " SHARE);
+-	if (mount("wslg", SHARE, "virtiofs", 0, "dax=always"))
++	if (mount("wulkan", SHARE, "virtiofs", 0, "dax=always"))
+ 		die("mount " SHARE);
+-	/* or WSL's unmount in another mount namespace takes this one with it */
+-	if (mount(NULL, SHARE, NULL, MS_PRIVATE, NULL))
+-		die("make " SHARE " private");
+-}
+-
+-static void read_vm_id(char *id, size_t size)
+-{
+-	FILE *p = popen("wslinfo --vm-id", "r");
+-
+-	if (!p || !fgets(id, size, p) || pclose(p))
+-		die("wslinfo --vm-id");
+-	id[strcspn(id, "\r\n")] = 0;
+-	for (char *c = id; *c; c++)
+-		if (*c >= 'A' && *c <= 'Z')
+-			*c += 'a' - 'A';
+ }
+ 
+ static int listen_vsock(void)
+@@ -79,7 +57,6 @@ static int listen_vsock(void)
+ 	return fd;
+ }
+ 
+-/* The Windows section behind the file exists as long as the file is open. */
+ static int create_pool(const char *name, uint64_t size)
+ {
+ 	char path[300];
+@@ -108,7 +85,7 @@ static int read_all(int fd, void *buf, size_t len)
+ }
+ 
+ /* Serves one connection, returns when it ends. */
+-static void serve(int sock, int pool, const char *section, uint64_t pool_size)
++static void serve(int sock, int pool, const char *name, uint64_t pool_size)
+ {
+ 	struct {
+ 		struct wk_msg msg;
+@@ -120,7 +97,7 @@ static void serve(int sock, int pool, const char *section, uint64_t pool_size)
+ 	struct wk_msg msg;
+ 	char capset[4096];
+ 
+-	snprintf(hi.hello.section, sizeof(hi.hello.section), "%s", section);
++	snprintf(hi.hello.section, sizeof(hi.hello.section), "%s", name);
+ 	if (write(sock, &hi, sizeof(hi)) != sizeof(hi) || read_all(sock, &msg, sizeof(msg)) ||
+ 	    msg.type != WK_CAPSET || msg.len > sizeof(capset) ||
+ 	    read_all(sock, capset, msg.len)) {
+@@ -151,14 +128,13 @@ static void serve(int sock, int pool, const char *section, uint64_t pool_size)
+ int main(int argc, char **argv)
+ {
+ 	uint64_t size = (argc > 1 ? strtoull(argv[1], NULL, 10) : 2048) << 20;
+-	char id[64], name[64], section[256];
++	char name[64];
+ 
+ 	if (!size) {
+ 		fprintf(stderr, "usage: wulkand [pool size in MiB]\n");
+ 		return 1;
+ 	}
+ 	mount_share();
+-	read_vm_id(id, sizeof(id));
+ 
+ 	int listener = listen_vsock();
+ 
+@@ -169,11 +145,10 @@ int main(int argc, char **argv)
+ 			die("accept");
+ 		/* a new pool each time: buffers of the last one may still be mapped */
+ 		snprintf(name, sizeof(name), "wulkan-%d-%u", getpid(), n);
+-		snprintf(section, sizeof(section), "WSL\\%s\\wslg\\%s", id, name);
+ 
+ 		int pool = create_pool(name, size);
+ 
+-		serve(sock, pool, section, size);
++		serve(sock, pool, name, size);
+ 		close(pool);
+ 		close(sock);
+ 	}
+diff --git a/kmod/wulkan_drv.c b/kmod/wulkan_drv.c
+index afcef89..3b86bcc 100644
+--- a/kmod/wulkan_drv.c
++++ b/kmod/wulkan_drv.c
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: GPL-2.0
+ /*
+- * wulkan - a DRM render node for Mesa's Venus driver under WSL2.
++ * wulkan - a DRM render node for Mesa's Venus driver in a VM.
+  *
+  * It speaks the user space interface of the virtio_gpu driver (the part that Venus
+  * uses), but there is no virtio device. Commands go to wulkan-host.exe over a vsock
+@@ -33,6 +33,7 @@
+ #include <drm/drm_gem.h>
+ #include <drm/drm_ioctl.h>
+ #include <drm/drm_managed.h>
++#include <drm/drm_print.h>
+ #include <drm/drm_syncobj.h>
+ #include <drm/virtgpu_drm.h>
+ 
+@@ -1190,7 +1191,7 @@ static const struct drm_driver wk_driver = {
+ 	.fops = &wk_drm_fops,
+ 	/* Mesa selects Venus by this name and version */
+ 	.name = "virtio_gpu",
+-	.desc = "Venus for WSL2",
++	.desc = "Venus on wulkan",
+ 	.major = 0,
+ 	.minor = 1,
+ };
+@@ -1370,6 +1371,6 @@ static struct miscdevice wk_ctl_misc = {
+ 
+ module_misc_device(wk_ctl_misc);
+ 
+-MODULE_DESCRIPTION("DRM render node and virtual display for Venus under WSL2");
++MODULE_DESCRIPTION("DRM render node and virtual display for Venus in a VM");
+ MODULE_LICENSE("GPL");
+ MODULE_IMPORT_NS("DMA_BUF");
+diff --git a/kmod/wulkan_kms.c b/kmod/wulkan_kms.c
+index 327aeaf..4b9c82e 100644
+--- a/kmod/wulkan_kms.c
++++ b/kmod/wulkan_kms.c
+@@ -10,7 +10,6 @@
+ #include <drm/drm_gem_framebuffer_helper.h>
+ #include <drm/drm_modeset_helper_vtables.h>
+ #include <drm/drm_probe_helper.h>
+-#include <drm/drm_simple_kms_helper.h>
+ #include <drm/drm_vblank.h>
+ #include <drm/drm_vblank_helper.h>
+ 
+@@ -69,7 +68,7 @@ static void wk_bump_all_locked(struct wk_display *disp)
+ }
+ 
+ static int wk_plane_atomic_check(struct drm_plane *plane,
+-				 struct drm_atomic_state *state)
++				 struct drm_atomic_commit *state)
+ {
+ 	struct drm_plane_state *new_state =
+ 		drm_atomic_get_new_plane_state(state, plane);
+@@ -119,7 +118,7 @@ static void wk_apply_tag_locked(struct wk_output *out)
+ }
+ 
+ static void wk_primary_atomic_update(struct drm_plane *plane,
+-				     struct drm_atomic_state *state)
++				     struct drm_atomic_commit *state)
+ {
+ 	struct wk_display *disp = to_wk_display(plane->dev);
+ 	struct wk_output *out =
+@@ -194,7 +193,7 @@ static void wk_primary_atomic_update(struct drm_plane *plane,
+ }
+ 
+ static void wk_cursor_atomic_update(struct drm_plane *plane,
+-				    struct drm_atomic_state *state)
++				    struct drm_atomic_commit *state)
+ {
+ 	struct wk_display *disp = to_wk_display(plane->dev);
+ 	struct wk_output *out =
+@@ -243,7 +242,7 @@ static const struct drm_plane_funcs wk_plane_funcs = {
+ 	.update_plane		= drm_atomic_helper_update_plane,
+ 	.disable_plane		= drm_atomic_helper_disable_plane,
+ 	.destroy		= drm_plane_cleanup,
+-	.reset			= drm_atomic_helper_plane_reset,
++	.atomic_create_state	= drm_atomic_helper_plane_create_state,
+ 	.atomic_duplicate_state	= drm_atomic_helper_plane_duplicate_state,
+ 	.atomic_destroy_state	= drm_atomic_helper_plane_destroy_state,
+ };
+@@ -307,7 +306,7 @@ static void wk_flip_timeout(struct timer_list *timer)
+  * there is none.
+  */
+ static void wk_crtc_atomic_begin(struct drm_crtc *crtc,
+-				 struct drm_atomic_state *state)
++				 struct drm_atomic_commit *state)
+ {
+ 	struct wk_output *out = crtc_to_output(crtc);
+ 	struct drm_connector_state *conn_state =
+@@ -340,7 +339,7 @@ static void wk_crtc_atomic_begin(struct drm_crtc *crtc,
+  * WK_FLIP_TIMEOUT_MS, the flip completes anyway.
+  */
+ static void wk_crtc_atomic_flush(struct drm_crtc *crtc,
+-				 struct drm_atomic_state *state)
++				 struct drm_atomic_commit *state)
+ {
+ 	struct wk_display *disp = to_wk_display(crtc->dev);
+ 	struct wk_output *out = crtc_to_output(crtc);
+@@ -470,7 +469,7 @@ static const struct drm_crtc_funcs wk_crtc_funcs = {
+ 	.set_config		= drm_atomic_helper_set_config,
+ 	.page_flip		= drm_atomic_helper_page_flip,
+ 	.destroy		= drm_crtc_cleanup,
+-	.reset			= drm_atomic_helper_crtc_reset,
++	.atomic_create_state	= drm_atomic_helper_crtc_create_state,
+ 	.atomic_duplicate_state	= drm_atomic_helper_crtc_duplicate_state,
+ 	.atomic_destroy_state	= drm_atomic_helper_crtc_destroy_state,
+ };
+@@ -578,7 +577,7 @@ static bool wk_commit_done(struct drm_crtc_commit *commit)
+  * modeset, every plane's fence signalled, and every commit before it on the
+  * same objects done (what drm_atomic_helper_wait_for_dependencies() waits
+  * for). */
+-static bool wk_commit_ready(struct drm_atomic_state *state)
++static bool wk_commit_ready(struct drm_atomic_commit *state)
+ {
+ 	struct drm_crtc *crtc;
+ 	struct drm_crtc_state *old_crtc_state, *new_crtc_state;
+@@ -624,7 +623,7 @@ static bool wk_commit_ready(struct drm_atomic_state *state)
+  * reads.
+  */
+ static int wk_atomic_commit(struct drm_device *dev,
+-			    struct drm_atomic_state *state, bool nonblock)
++			    struct drm_atomic_commit *state, bool nonblock)
+ {
+ 	int ret = drm_atomic_helper_commit(dev, state, nonblock);
+ 
+@@ -641,7 +640,7 @@ static int wk_atomic_commit(struct drm_device *dev,
+ 	drm_atomic_helper_cleanup_planes(dev, state);
+ 	drm_atomic_helper_commit_cleanup_done(state);
+ 	/* The reference the helper took for the work. */
+-	drm_atomic_state_put(state);
++	drm_atomic_commit_put(state);
+ 	return 0;
+ }
+ 
+@@ -670,6 +669,10 @@ static const struct drm_mode_config_funcs wk_mode_config_funcs = {
+ 
+ /* Output @out->index: its planes can only go on its own CRTC, and its encoder
+  * only drives that CRTC, so each output is a separate screen. */
++static const struct drm_encoder_funcs wk_encoder_funcs = {
++	.destroy	= drm_encoder_cleanup,
++};
++
+ static int wk_output_init(struct wk_display *disp, struct wk_output *out)
+ {
+ 	struct drm_device *dev = &disp->base;
+@@ -705,8 +708,8 @@ static int wk_output_init(struct wk_display *disp, struct wk_output *out)
+ 	/* drm_crtc_mask() is what the planes were given above. */
+ 	WARN_ON(drm_crtc_mask(&out->crtc) != crtc_mask);
+ 
+-	ret = drm_simple_encoder_init(dev, &out->encoder,
+-				      DRM_MODE_ENCODER_VIRTUAL);
++	ret = drm_encoder_init(dev, &out->encoder, &wk_encoder_funcs,
++			       DRM_MODE_ENCODER_VIRTUAL, NULL);
+ 	if (ret)
+ 		return ret;
+ 	out->encoder.possible_crtcs = crtc_mask;
+diff --git a/proto/wulkan_proto.h b/proto/wulkan_proto.h
+index 8283f1c..8d50ff0 100644
+--- a/proto/wulkan_proto.h
++++ b/proto/wulkan_proto.h
+@@ -47,7 +47,7 @@ struct wk_hello {
+ 	__u32 version;
+ 	__u32 pad;
+ 	__u64 pool_size;
+-	char section[256];	/* name of the Windows section object */
++	char section[256];	/* name of the pool file in the shared directory */
+ };
+ 
+ struct wk_blob_create {

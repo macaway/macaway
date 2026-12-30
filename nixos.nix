@@ -22,7 +22,7 @@ let
   };
 in
 {
-  imports = [ ./weaselway/module.nix ];
+  imports = [ ./macaway/module.nix ];
 
   options.workvm.configPath = lib.mkOption {
     type = lib.types.path;
