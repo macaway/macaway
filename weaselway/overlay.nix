@@ -16,8 +16,10 @@ let
   } final prev;
 in
 {
+  mutter = upstream.mutter.overrideAttrs (old: {
+    patches = old.patches ++ [ ../mutter-background-monitors-changed.patch ];
+  });
   inherit (upstream)
-    mutter
     kdePackages
     aquamarine
     hyprland

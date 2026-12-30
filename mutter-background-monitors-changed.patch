@@ -1,0 +1,22 @@
+background: Tell the contents when the monitors change
+
+MetaBackground drops its textures when the monitors change, but emits
+"changed" only when the background itself does. A MetaBackgroundContent that
+is on the screen keeps the texture of the old size and stretches it. In
+gnome-shell, the workspaces of the overview are such contents: the shell also
+moves their rounded clip to the new work area, which does not fit the old
+texture, and cuts the picture into pieces.
+
+--- a/src/compositor/meta-background.c
++++ b/src/compositor/meta-background.c
+@@ -137,6 +137,10 @@
+ on_monitors_changed (MetaBackground *self)
+ {
+   invalidate_monitor_backgrounds (self);
++
++  /* A content that is on the screen has the texture of the old size, and
++   * would stretch it until something else changes the background. */
++  g_signal_emit (self, signals[CHANGED], 0);
+ }
+ 
+ static void
