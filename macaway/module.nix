@@ -85,6 +85,9 @@ in
           GALLIUM_DRIVER = "zink";
           ZINK_DEBUG = "flushsync";
           LIBVA_DRIVER_NAME = "none";
+          # Venus reports a failed allocation only with this. Otherwise it
+          # aborts the program when the pool is full.
+          VN_PERF = "no_async_mem_alloc";
         };
 
         # Waits for the host on vsock port 6432 and then brings up the DRM

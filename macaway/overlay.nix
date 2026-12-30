@@ -45,6 +45,7 @@ in
             ../patches/mesa-zink-persistent-map-memory.patch
             ../patches/mesa-zink-ordered-copy-barrier.patch
             ../patches/mesa-st-compressed-layers.patch
+            ../patches/mesa-tc-failed-buffer-map.patch
           ];
         # For drivers that are not built.
         mesonFlags = old.mesonFlags ++ [
