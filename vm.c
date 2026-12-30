@@ -2,8 +2,10 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <getopt.h>
 #include <libkrun.h>
 #include <signal.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,9 +14,6 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
-
-#define VCPUS 4
-#define RAM_MIB 4096
 
 // For VM_KERNEL: libkrun's default command line, without `nomodule`.
 #define KERNEL_CMDLINE \
@@ -127,12 +126,28 @@ static int start_passt(void) {
 }
 #endif
 
+static void usage(const char *name) {
+    fprintf(stderr, "usage: %s [--cpus N] [--memory MIB] [--no-terminal] DISK\n", name);
+    exit(2);
+}
+
 int main(int argc, char **argv) {
-    if (argc != 2) {
-        fprintf(stderr, "usage: %s DISK\n", argv[0]);
-        return 2;
+    static const struct option options[] = {
+        {"cpus", required_argument, NULL, 'c'},
+        {"memory", required_argument, NULL, 'm'},
+        {"no-terminal", no_argument, NULL, 'n'},
+        {NULL, 0, NULL, 0},
+    };
+    int cpus = 4, memory = 4096;
+    bool terminal = true;
+    for (int o; (o = getopt_long(argc, argv, "", options, NULL)) != -1;) {
+        if (o == 'c') cpus = atoi(optarg);
+        else if (o == 'm') memory = atoi(optarg);
+        else if (o == 'n') terminal = false;
+        else usage(argv[0]);
     }
-    const char *disk = argv[1];
+    if (optind != argc - 1 || cpus < 1 || cpus > UINT8_MAX || memory < 1) usage(argv[0]);
+    const char *disk = argv[optind];
     umask(077); // who can open the sockets is root in the guest
 
     // Two VMs writing to one image corrupt it.
@@ -143,7 +158,8 @@ int main(int argc, char **argv) {
     CHECK(krun_set_log_level(KRUN_LOG_LEVEL_ERROR));
     int ctx = krun_create_ctx();
     CHECK(ctx);
-    CHECK(krun_set_vm_config(ctx, VCPUS, RAM_MIB));
+    CHECK(krun_set_vm_config(ctx, cpus, memory));
+    if (!terminal) CHECK(krun_set_console_output(ctx, "/dev/null"));
 
     // Optional: boot this kernel Image instead of libkrunfw's.
     const char *kernel = getenv("VM_KERNEL");

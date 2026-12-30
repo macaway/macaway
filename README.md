@@ -62,6 +62,29 @@ Without `VM_KERNEL`, the VM boots libkrun's kernel. `VM_POOL` is the memory for 
 
 `nix develop .#kernel` and `make test` are Linux-only so far.
 
+### All in one command
+
+With `Image` and the disk in place, `workvm` starts the VM with `wulkan-host`, the viewer (both described below), and `vm-usb` for each USB device:
+
+```sh
+./workvm workvm.json
+```
+
+```json
+{
+  "disk": "nixos.img",
+  "cpus": 4,
+  "memory_mib": 4096,
+  "usb": ["2357:0604"]
+}
+```
+
+- The path of the disk is relative to the JSON file. All settings but `disk` are optional.
+- With USB devices, it asks for your `sudo` password once, at the start. A device can be plugged in later, or again.
+- Closing the viewer leaves the VM running. To open it again, run `nix develop -c viewer`.
+- Ctrl-C shuts the VM down, a second Ctrl-C kills it.
+- It runs `vm --no-terminal`, which drops the output of the VM's console. To see why a VM does not boot, run `vm` by hand, as above.
+
 `vm` starts gvproxy and stops it when the VM ends. Its log is `$TMPDIR/vm-gvproxy.log`.
 
 ## Change the system
