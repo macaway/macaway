@@ -84,7 +84,7 @@ VM_KERNEL=Image VM_POOL=pool make run                 # host terminal 1
 wulkan-host pool                                      # host terminal 2, also in `nix develop`
 ```
 
-The driver there is KosmicKrisp (Mesa's Vulkan driver on Metal), so the guest renders on the Mac's GPU. The flake builds it from Mesa's main branch with two patches. `mesa-kosmickrisp-transform-feedback.patch` is an open merge request that raises the guest's OpenGL from 2.1 to 3.3. `mesa-kosmickrisp-shared-images.patch` turns off Metal's texture compression for images that two programs share, because each program can choose a different compressed layout.
+The driver there is KosmicKrisp (Mesa's Vulkan driver on Metal), so the guest renders on the Mac's GPU. The flake builds it from Mesa's main branch with three patches. `mesa-kosmickrisp-transform-feedback.patch` is an open merge request that raises the guest's OpenGL from 2.1 to 3.3. `mesa-kosmickrisp-shared-images.patch` turns off Metal's texture compression for images that two programs share, because each program can choose a different compressed layout. `mesa-kosmickrisp-texture-import.patch` lets `wulkan-host` place an image on memory that the viewer can open.
 
 On Linux:
 
@@ -106,7 +106,30 @@ wulkan-dmabuf-test       # two processes share images
 
 ### Desktop
 
-Once `wulkan-host` connects, the guest starts a GNOME session of the user `user` on the virtual display (1920x1080 at 60 Hz). Nothing shows that display outside the VM yet. If the session ends, it starts again, and `sudo` needs no password. The session is set up in `desktop.nix`:
+Once `wulkan-host` connects, the guest starts a GNOME session of the user `user` on the virtual display. If the session ends, it starts again, and `sudo` needs no password. On a Mac, `viewer` shows it:
+
+```sh
+viewer        # host terminal 3, also in `nix develop`, in the directory where the VM runs
+```
+
+- The guest's display takes the size and refresh rate of the viewer's window.
+- Hold right Command and right Shift for the viewer's hotkeys: H lists them, N adds a window that is another monitor for the guest, X removes it, Return toggles fullscreen, and A shows the frame rate and latency.
+- The clipboard and sound work in both systems. The guest gets the Mac's microphone with `viewer /microphone`.
+- The Mac stays awake while a program in the guest asks for that, for example a video player.
+- If the VM or `wulkan-host` restarts, the viewer connects again.
+
+The viewer is the SDL client of [weaselway's FreeRDP](https://github.com/weaselway/freerdp) plus `freerdp-macos-viewer.patch`, which draws with Metal. `viewer` passes its arguments on to it, for example `/w:2560 /h:1440`. HDR works only on Windows so far.
+
+The pictures reach the Mac's screen without a copy:
+
+1. The shell draws into an image that `wulkan-host` places on an IOSurface (memory that macOS programs can share).
+2. `weaselwayd/` in the guest sends the number of the image to the viewer over vsock (port 3389, the socket `vsock-rdp.sock`). It speaks RDP with some extra messages, and also carries input, the clipboard, and sound. It is weaselway's daemon without the parts that copy frames and the parts for WSL.
+3. The viewer asks `wulkan-host` for the IOSurface of that number (socket `wulkan-surfaces.sock`), and draws its window with it.
+4. The viewer reports the time of the screen's refreshes, and the guest's virtual display follows them. The shell gets the image back when the viewer no longer reads it.
+
+macOS lets every program of the Mac open these IOSurfaces by their number, so other local programs could read the guest's screen.
+
+The session is set up in `desktop.nix`:
 
 - The shell and OpenGL programs use zink (Mesa's OpenGL on Vulkan) on Venus. GTK programs use Venus directly.
 - Programs pass their windows to the shell, and the shell its frames to the display, as dma-bufs (handles to GPU memory). The pictures stay in GPU memory.
@@ -125,7 +148,7 @@ The host is virglrenderer's Venus renderer (the part of QEMU's virtio-gpu that r
 - Host-visible memory is allocated in the pool and imported with `VK_EXT_external_memory_host`. The guest mmaps the same range of the pool.
 - Other memory is shared between guest processes as opaque file descriptors (`VK_KHR_external_memory_fd`), or on macOS as Metal heaps (`VK_EXT_external_memory_metal`).
 - If all memory of the GPU is host-visible, the guest gets an additional memory type that is not. Otherwise everything would be in the pool, where KosmicKrisp cannot place images with optimal tiling.
-- The guest's dma-buf and DRM format modifier extensions are implemented with these two. The modifier `0x7000000000000002` marks images that `card0` accepts for display. For now they are the same as other shared images with optimal tiling.
+- The guest's dma-buf and DRM format modifier extensions are implemented with these two. The modifier `0x7000000000000002` marks images that `card0` accepts for display. On macOS their memory is an IOSurface, which the viewer can open.
 
 The image builds `wulkan.ko` and the daemon `wulkand` for the flake's kernel, patched with `wulkan-linux-7.4.patch`. On boot, the `wulkand` service loads the module and waits for a host on vsock port 6432. Once one connects, `/dev/dri/renderD128` and a virtual display (`card0`) appear. With libkrun's kernel the service is skipped.
 
