@@ -1,0 +1,31 @@
+st/mesa: upload the layers of compressed textures one by one
+
+For drivers without compressed_surface_reinterpret_blocks_layered, each draw covered all
+remaining layers of the upload, with only one layer in the framebuffer. On Metal the last
+layer won. The loop also wrote the layers behind the requested ones.
+
+--- a/src/mesa/state_tracker/st_cb_texture.c	2026-12-30 22:15:35
++++ b/src/mesa/state_tracker/st_cb_texture.c	2026-12-30 22:16:14
+@@ -2596,9 +2596,11 @@
+       /* Some drivers can re-interpret surfaces but only one layer at a time.
+        * Fall back to doing a single try_pbo_upload_common per layer.
+        */
+-      while (layer <= max_layer) {
+-         templ.first_layer = MIN2(layer, max_layer);
+-         templ.last_layer = templ.first_layer;
++      const unsigned last_layer = templ.last_layer;
++      addr.depth = 1;
++      while (layer <= last_layer) {
++         templ.first_layer = layer;
++         templ.last_layer = layer;
+          if (!st_try_pbo_compressed_texsubimage(ctx, buf, buf_offset, &addr,
+                                                 &templ))
+             goto fallback;
+@@ -2608,7 +2610,6 @@
+          */
+          buf_offset += (size_t)addr.pixels_per_row * addr.image_height;
+          layer++;
+-         addr.depth--;
+       }
+       success = true;
+    } else {

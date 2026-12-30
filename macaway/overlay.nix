@@ -42,6 +42,7 @@ in
           ++ [
             ../patches/mesa-zink-modifier-features.patch
             ../patches/mesa-zink-map-write-keep-contents.patch
+            ../patches/mesa-st-compressed-layers.patch
           ];
         # For drivers that are not built.
         mesonFlags = old.mesonFlags ++ [
