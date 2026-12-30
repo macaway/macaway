@@ -44,7 +44,7 @@ The host cannot use the device meanwhile. `sudo` is needed if a driver of the ho
 
 libkrun has no USB controller, so the device goes through USB/IP (Linux's protocol for USB over a network) on vsock. `vm-usb` uses libusb on the host, and the guest's kernel has the other end. This needs our kernel, which has drivers for cameras, audio and Bluetooth adapters. For other devices, add their drivers to `kernel.config`.
 
-For Bluetooth adapters, the image only has Realtek's firmware (as in the TP-Link UB500). Intel and MediaTek adapters need theirs added to `hardware.firmware` in `desktop.nix`, and MediaTek's also need `CONFIG_BT_HCIBTUSB_MTK`.
+For Bluetooth adapters, the image only has Realtek's firmware (as in the TP-Link UB500). Intel and MediaTek adapters need theirs added to `hardware.firmware` in `system/configuration.nix`, and MediaTek's also need `CONFIG_BT_HCIBTUSB_MTK`.
 
 ## macOS
 
@@ -99,13 +99,20 @@ Without `VM_KERNEL`, the VM boots libkrun's kernel. `VM_POOL` is the memory for 
 
 ## Change the system
 
-The image holds a copy of this flake in `/etc/nixos`, so the VM can rebuild itself:
+This repository has two flakes:
+
+- The workvm flake in the root has the programs for the host, the kernel, and the NixOS module `nixosModules.default` (`nixos.nix`), which has what every guest needs: the disk, vsock, USB, and wulkan with the weaselway session.
+- The system flake in `system/` imports that module. `system/configuration.nix` has the rest: GNOME, programs, and users.
+
+The image has `system/` as `/etc/nixos`, with a copy of the workvm flake in `/etc/nixos/workvm`. To change the system, edit `/etc/nixos/configuration.nix` in the VM and rebuild:
 
 ```sh
 nixos-rebuild switch --flake /etc/nixos
 ```
 
-Without changes, this builds and downloads nothing. Changes in the VM and changes on the host are separate: an existing `nixos.img` does not pick up edits to `nixos.nix` on the host.
+Without changes, this builds and downloads nothing. To update nixpkgs, run `nix flake update workvm/nixpkgs` in `/etc/nixos` first. If you replace `/etc/nixos/workvm` with a newer copy, run `nix flake update` to use the versions in its `flake.lock`.
+
+Changes in the VM and changes on the host are separate: an existing `nixos.img` does not pick up edits to `system/` on the host. In the VM, `/etc/nixos/workvm/system` is only part of the copy, and edits there have no effect.
 
 The host provides the kernel (see below), so the NixOS `boot.kernel*` options have no effect. The VM runs `/init` on the disk as PID 1, which is a link to the current system profile.
 
@@ -202,14 +209,14 @@ The pictures reach the Mac's screen without a copy:
 
 macOS lets every program of the Mac open these IOSurfaces by their number, so other local programs could read the guest's screen.
 
-The session comes from [weaselway](https://github.com/weaselway/weaselway). `weaselway/` has its NixOS module, its overlay, its start script, and its patches to Mesa and to the compositors (mutter, KWin, Hyprland), without the parts for WSL. The patches are for the versions in the locked nixpkgs. If an update of nixpkgs breaks them, copy the matching ones from weaselway's `patches/`. `desktop.nix` has the settings of this VM.
+The session comes from [weaselway](https://github.com/weaselway/weaselway). `weaselway/` has its NixOS module, its overlay, its start script, and its patches to Mesa and to the compositors (mutter, KWin, Hyprland), without the parts for WSL. The patches are for the versions in the locked nixpkgs. If an update of nixpkgs breaks them, copy the matching ones from weaselway's `patches/`. `system/configuration.nix` has the settings of this VM.
 
 - The shell and OpenGL programs use zink (Mesa's OpenGL on Vulkan) on Venus. GTK programs use Venus directly.
 - Programs pass their windows to the shell, and the shell its frames to the display, as dma-bufs (handles to GPU memory). The pictures stay in GPU memory.
 - `mesa-zink-modifier-features.patch` makes zink use the features of an image's own memory layout. Without it, zink treats shared images as not renderable, because KosmicKrisp cannot render to linear ones.
 - `mutter-background-monitors-changed.patch` redraws the workspace backgrounds in the overview when the window size changes.
 
-To change the session, set `weaselway.session` in `desktop.nix`, or start another one by hand as the user `user`:
+To change the session, set `weaselway.session` in `/etc/nixos/configuration.nix`, or start another one by hand as the user `user`:
 
 ```sh
 ww-start-session stop

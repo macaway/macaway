@@ -1,5 +1,5 @@
 {
-  description = "Small NixOS VM on libkrun";
+  description = "NixOS VM on libkrun: host programs, and the NixOS module for the guest";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
   # Sources of wulkan.ko and its daemon wulkand.
@@ -40,10 +40,9 @@
         withBlk = true;
         withNet = true;
       };
-      nixos = nixpkgs.lib.nixosSystem {
-        specialArgs = { inherit self kernel wulkan; };
-        modules = [ ./nixos.nix ];
-      };
+      # The system that the image contains, which is a flake of its own.
+      system-flake = (import ./system/flake.nix).outputs { workvm = self; };
+      nixos = system-flake.nixosConfigurations.workvm;
 
       # A minimal kernel for libkrun with module support, see kernel.config.
       upstream = pkgs.linuxKernel.kernels.linux_7_4;
@@ -306,7 +305,11 @@
       };
     in
     {
-      nixosConfigurations.workvm = nixos;
+      overlays.default = import ./weaselway/overlay.nix { inherit wulkan kernel; };
+      # Includes the overlay.
+      nixosModules.default = nixpkgs.lib.modules.importApply ./nixos.nix { inherit self wulkan; };
+
+      inherit (system-flake) nixosConfigurations;
       packages.${system} = {
         nixos-disk = nixos.config.system.build.disk;
         inherit kernel;
