@@ -71,7 +71,7 @@
           kernelPatches = [
             {
               name = "wait-for-console";
-              patch = ./kernel-wait-for-console.patch;
+              patch = ./patches/kernel-wait-for-console.patch;
             }
           ];
           # Tells nixpkgs to install the build directory for modules, without
@@ -94,7 +94,7 @@
             pkgs.applyPatches {
               name = "virglrenderer-pool";
               src = virglrenderer;
-              patches = [ ./virglrenderer-pool.patch ];
+              patches = [ ./patches/virglrenderer-pool.patch ];
             }
           }"
           "VENUS_PROTOCOL=${venus-protocol}"
@@ -163,7 +163,7 @@
       # nixpkgs only has the EFI variant for macOS, which boots through firmware.
       # Build the normal one, as on Linux, from the same source.
       darwin-libkrun = (darwin.libkrun-efi.override { withGpu = false; }).overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [ ./libkrun-macos-dax.patch ];
+        patches = (old.patches or [ ]) ++ [ ./patches/libkrun-macos-dax.patch ];
         makeFlags = [
           "PREFIX=${placeholder "out"}"
           "BLK=1"
@@ -195,10 +195,10 @@
               hash = "sha256-XyWNJG1Fi78BdCRualb4K1jL+G6W3AuRqV+0sTAbUmQ=";
             };
             patches = [
-              ./mesa-kosmickrisp-transform-feedback.patch
+              ./patches/mesa-kosmickrisp-transform-feedback.patch
               # Includes nixpkgs' patch for the clang-libdir option.
-              ./mesa-kosmickrisp-shared-images.patch
-              ./mesa-kosmickrisp-texture-import.patch
+              ./patches/mesa-kosmickrisp-shared-images.patch
+              ./patches/mesa-kosmickrisp-texture-import.patch
             ];
             mesonFlags = old.mesonFlags ++ [
               "-Dopengl=false"
@@ -225,8 +225,8 @@
       # with a private function, which this define allows.
       sdl3 = darwin.sdl3.overrideAttrs (old: {
         patches = (old.patches or [ ]) ++ [
-          ./sdl3-cocoa-relative-cursor.patch
-          ./sdl3-cocoa-fullscreen-notch.patch
+          ./patches/sdl3-cocoa-relative-cursor.patch
+          ./patches/sdl3-cocoa-fullscreen-notch.patch
         ];
         env = (old.env or { }) // {
           NIX_CFLAGS_COMPILE = "-DSDL_MAC_NO_SANDBOX";
@@ -238,7 +238,7 @@
       sdl-freerdp = darwin.stdenv.mkDerivation {
         name = "sdl-freerdp";
         src = freerdp;
-        patches = [ ./freerdp-macos-viewer.patch ];
+        patches = [ ./patches/freerdp-macos-viewer.patch ];
         nativeBuildInputs = [
           darwin.cmake
           darwin.ninja

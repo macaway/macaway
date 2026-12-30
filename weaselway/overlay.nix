@@ -16,7 +16,7 @@ let
     });
 in
 {
-  mutter = withPatches prev.mutter ./patches/mutter [ ../mutter-background-monitors-changed.patch ];
+  mutter = withPatches prev.mutter ./patches/mutter [ ../patches/mutter-background-monitors-changed.patch ];
   kdePackages = prev.kdePackages.overrideScope (
     kfinal: kprev: { kwin = withPatches kprev.kwin ./patches/kwin [ ]; }
   );
@@ -39,7 +39,7 @@ in
         patches =
           old.patches
           ++ lib.filesystem.listFilesRecursive ./patches/mesa
-          ++ [ ../mesa-zink-modifier-features.patch ];
+          ++ [ ../patches/mesa-zink-modifier-features.patch ];
         # For drivers that are not built.
         mesonFlags = old.mesonFlags ++ [
           (lib.mesonEnable "gallium-va" false)
@@ -82,7 +82,7 @@ in
     src = wulkan;
     nativeBuildInputs = kernel.moduleBuildDependencies;
     # Upstream builds against WSL's older kernels. Linux 7.4 renamed parts of DRM.
-    patches = [ ../wulkan-linux-7.4.patch ];
+    patches = [ ../patches/wulkan-linux-7.4.patch ];
     buildPhase = ''
       make -C kmod KDIR=${kernel.dev}/lib/modules/${kernel.modDirVersion}/build
       make -C guest

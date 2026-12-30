@@ -104,6 +104,8 @@ This repository has two flakes:
 - The workvm flake in the root has the programs for the host, the kernel, and the NixOS module `nixosModules.default` (`nixos.nix`), which has what every guest needs: the disk, vsock, USB, and wulkan with the weaselway session.
 - The system flake in `system/` imports that module. `system/configuration.nix` has the rest: GNOME, programs, and users.
 
+The patches of this project are in `patches/`, named after the program that they change. `weaselway/patches/` has the copies from weaselway.
+
 The image has `system/` as `/etc/nixos`, with a copy of the workvm flake in `/etc/nixos/workvm`. To change the system, edit `/etc/nixos/configuration.nix` in the VM and rebuild:
 
 ```sh
