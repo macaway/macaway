@@ -19,13 +19,15 @@ queued. PIPE_RESOURCE_FLAG_UNMAPPABLE makes it wait for the driver's thread.
     }
     simple_mtx_init(&res->obj->surface_mtx, mtx_plain);
     if (res->obj->is_buffer) {
-@@ -2815,6 +2818,14 @@
+@@ -2815,6 +2818,16 @@
        /* any read, non-HV write, or unmappable that reaches this point needs staging */
        if ((usage & PIPE_MAP_READ) || !res->obj->host_visible || res->base.b.flags & PIPE_RESOURCE_FLAG_DONT_MAP_DIRECTLY || force_staging) {
  overwrite:
-+         /* unmap copies the whole box back: load what the caller may not write */
++         /* unmap copies the whole box back: load what the caller may not write.
++          * valid_buffer_range gets the ranges of copies only when they are reset. */
 +         if (!(usage & PIPE_MAP_DISCARD_RANGE) &&
-+             util_ranges_intersect(&res->valid_buffer_range, box->x, box->x + box->width)) {
++             (util_ranges_intersect(&res->valid_buffer_range, box->x, box->x + box->width) ||
++              (res->obj->copies_valid && zink_resource_copy_box_intersects(res, 0, box)))) {
 +            usage |= PIPE_MAP_READ;
 +            /* the copy context would not see writes that this context did not flush yet */
 +            if (!(usage & (PIPE_MAP_THREAD_SAFE | TC_TRANSFER_MAP_THREADED_UNSYNC)))

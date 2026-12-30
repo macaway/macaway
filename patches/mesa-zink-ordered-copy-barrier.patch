@@ -4,6 +4,9 @@ A copy to a range that nothing used yet got no barrier, because it was expected 
 start of the batch. If its source was written in the same batch, it stays in order, and the
 next draw did not wait for it.
 
+A copy from an image passed the pixels in the image as its range in the buffer. The buffer then
+seemed to have no contents after that range, and later maps and copies did not wait for the copy.
+
 --- a/src/gallium/drivers/zink/zink_clear.c
 +++ b/src/gallium/drivers/zink/zink_clear.c
 @@ -574,7 +574,7 @@
@@ -26,12 +29,15 @@ next draw did not wait for it.
     bool can_unorder = unordered_dst && unordered_src && !ctx->no_reorder;
     VkCommandBuffer cmdbuf = unsync ? ctx->bs->unsynchronized_cmdbuf : 
                                       can_unorder ? ctx->bs->reordered_cmdbuf : zink_get_cmdbuf(ctx, src, dst);
-@@ -5307,7 +5307,7 @@
+@@ -5307,7 +5307,10 @@
           needs_present_readback = zink_kopper_acquire_readback(ctx, img, &use_img);
        VkImageLayout layout = screen->driver_workarounds.general_layout ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
        screen->image_barrier(ctx, use_img, layout, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
 -      zink_resource_buffer_transfer_dst_barrier(ctx, buf, box->x, box->width);
-+      zink_resource_buffer_transfer_dst_barrier(ctx, buf, box->x, box->width, false);
++      unsigned stride = util_format_get_stride(img->base.b.format, buffer_stride ? buffer_stride : box->width);
++      unsigned layer_size = util_format_get_2d_size(img->base.b.format, stride,
++                                                    buffer_layer_stride ? buffer_layer_stride : box->height);
++      zink_resource_buffer_transfer_dst_barrier(ctx, buf, buffer_offset, layer_size * box->depth, false);
     }
  
     VkBufferImageCopy region = {0};
