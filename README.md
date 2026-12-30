@@ -220,6 +220,7 @@ macOS lets every program of the Mac open these IOSurfaces by their number, so ot
 - `mesa-zink-modifier-features.patch` makes zink use the features of an image's own memory layout. Without it, zink treats shared images as not renderable, because KosmicKrisp cannot render to linear ones.
 - `mesa-zink-map-write-keep-contents.patch` keeps the rest of a buffer when a program maps it only to write a part of it.
 - `mesa-zink-persistent-map-memory.patch` puts buffers that stay mapped into memory that the CPU can map. Without it, the GPU does not see what the program writes.
+- `mesa-zink-ordered-copy-barrier.patch` makes draws wait for copies into the buffers they read.
 - `mesa-st-compressed-layers.patch` fixes compressed array textures that got the last layer's picture in every layer.
 - `mutter-background-monitors-changed.patch` redraws the workspace backgrounds in the overview when the window size changes.
 
