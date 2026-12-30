@@ -7,7 +7,7 @@ vm: vm.c vm.entitlements
 	$(CC) -O2 -Wall -Wextra -o $@ $< $$(pkg-config --cflags --libs libkrun)
 ifeq ($(shell uname),Darwin)
 	# Hypervisor.framework refuses binaries without this entitlement.
-	/usr/bin/codesign --force --sign - --entitlements vm.entitlements $@
+	codesign --force --sign - --entitlements vm.entitlements $@
 endif
 
 vm-usb: vm-usb.c

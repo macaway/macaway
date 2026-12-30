@@ -106,6 +106,44 @@
         installPhase = "install -D build/wulkan-host $out/bin/wulkan-host";
       };
 
+      # vm, vm-usb and vm-shell. `path` has the programs that they start.
+      vm-tools =
+        pkgs: args:
+        pkgs.stdenv.mkDerivation {
+          name = "vm-tools";
+          src = nixpkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = nixpkgs.lib.fileset.unions [
+              ./Makefile
+              ./vm.c
+              ./vm.entitlements
+              ./vm-shell
+              ./vm-usb.c
+            ];
+          };
+          nativeBuildInputs = [
+            pkgs.pkg-config
+            pkgs.makeWrapper
+          ]
+          ++ nixpkgs.lib.optional pkgs.stdenv.hostPlatform.isDarwin pkgs.darwin.sigtool;
+          buildInputs = [
+            args.libkrun
+            pkgs.libusb1
+          ];
+          env.NIX_LDFLAGS = args.ldflags or "";
+          buildFlags = [
+            "vm"
+            "vm-usb"
+          ];
+          dontStrip = true; # would remove the entitlements
+          installPhase = "install -Dt $out/bin vm vm-usb vm-shell";
+          postFixup = ''
+            for program in vm vm-shell; do
+              wrapProgram $out/bin/$program --prefix PATH : ${nixpkgs.lib.makeBinPath args.path}
+            done
+          '';
+        };
+
       # macOS host: runs the guest image, which needs Linux (or a Linux builder) to build.
       darwin = nixpkgs.legacyPackages.aarch64-darwin;
       # The guest kernel that libkrun loads. nixpkgs builds it only on Linux, so
@@ -169,6 +207,20 @@
             ];
             postFixup = "";
           });
+
+      darwin-wulkan-host = darwin.symlinkJoin {
+        name = "wulkan-host";
+        paths = [ (wulkan-host darwin) ];
+        nativeBuildInputs = [ darwin.makeWrapper ];
+        # zink needs VK_EXT_custom_border_color.
+        postBuild = ''
+          wrapProgram $out/bin/wulkan-host \
+            --set-default VK_DRIVER_FILES ${kosmickrisp}/share/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json \
+            --set-default MESA_KK_EXPERIMENTAL custom_border
+        '';
+      };
+      # libkrun loads libkrunfw by name at run time.
+      darwin-ldflags = "-rpath ${darwin-libkrunfw}/lib";
 
       # SDL can only turn off the system's shortcuts (Command+Tab, Mission Control)
       # with a private function, which this define allows.
@@ -255,10 +307,44 @@
         nixos-disk = nixos.config.system.build.disk;
         inherit kernel;
         wulkan-host = wulkan-host pkgs;
+        # What a VM needs: copy both files next to each other.
+        guest = pkgs.linkFarm "workvm-guest" {
+          "nixos.img" = nixos.config.system.build.disk;
+          "Image" = "${kernel}/Image";
+        };
+        # The programs for the host.
+        default = pkgs.symlinkJoin {
+          name = "workvm";
+          paths = [
+            (wulkan-host pkgs)
+            (vm-tools pkgs {
+              inherit libkrun;
+              path = [
+                pkgs.passt
+                pkgs.netcat
+                pkgs.openssh
+              ];
+            })
+          ];
+        };
       };
       packages.aarch64-darwin = {
         inherit kosmickrisp viewer;
-        wulkan-host = wulkan-host darwin;
+        wulkan-host = darwin-wulkan-host;
+        default = darwin.symlinkJoin {
+          name = "workvm";
+          paths = [
+            (darwin.writeScriptBin "workvm" ("#!${darwin.python3}/bin/python3\n" + builtins.readFile ./workvm.py))
+            viewer
+            darwin-wulkan-host
+            (vm-tools darwin {
+              libkrun = darwin-libkrun;
+              ldflags = darwin-ldflags;
+              path = [ darwin.gvproxy ];
+            })
+          ];
+          meta.mainProgram = "workvm";
+        };
       };
 
       devShells.aarch64-darwin.default = darwin.mkShell {
@@ -266,18 +352,14 @@
           darwin.pkg-config
           darwin.gvproxy
           darwin.socat
-          (wulkan-host darwin)
+          darwin-wulkan-host
           viewer
         ];
         buildInputs = [
           darwin-libkrun
           darwin.libusb1
         ];
-        # libkrun loads libkrunfw by name at run time.
-        NIX_LDFLAGS = "-rpath ${darwin-libkrunfw}/lib";
-        VK_DRIVER_FILES = "${kosmickrisp}/share/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json";
-        # zink needs VK_EXT_custom_border_color.
-        MESA_KK_EXPERIMENTAL = "custom_border";
+        NIX_LDFLAGS = darwin-ldflags;
       };
 
       devShells.${system} = {

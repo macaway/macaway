@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Runs the VM with its desktop on a Mac: vm, wulkan-host, the viewer, and vm-usb
-for each USB device. Ctrl-C shuts the VM down, a second Ctrl-C kills it."""
+for each USB device. Ctrl-C shuts the VM down, a second Ctrl-C kills it.
+
+It works in the directory of CONFIG, with the kernel in the file Image."""
 import argparse
 import json
 import os
@@ -10,7 +12,7 @@ import sys
 import threading
 import time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+BIN = os.path.dirname(os.path.abspath(__file__))  # has all programs, see flake.nix
 SSH = ["ssh", "-o", "ProxyCommand=nc -U vsock-ssh.sock", "-o", "StrictHostKeyChecking=no",
        "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=2", "root@vm"]
 
@@ -25,7 +27,6 @@ def read_config(path):
     config.update(given)
     if not config["disk"]:
         sys.exit(f"{path}: disk is missing")
-    config["disk"] = os.path.join(os.path.dirname(os.path.abspath(path)), config["disk"])
     return config
 
 
@@ -50,7 +51,7 @@ def share_usb(devices):
                 if stopping:
                     return
                 p = running[device] = subprocess.Popen(
-                    ["./vm-usb", device], stdin=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                    [f"{BIN}/vm-usb", device], stdin=subprocess.DEVNULL, stderr=subprocess.PIPE,
                     universal_newlines=True, start_new_session=True)
             error = p.communicate()[1]
             if error != last:
@@ -85,9 +86,9 @@ def run(config):
     signal.signal(signal.SIGHUP, signal.default_int_handler)
     children = []
 
-    def start(*command, **options):
+    def start(*command):
         # In a session of its own, or Ctrl-C would reach it too.
-        p = subprocess.Popen(command, start_new_session=True, env=env, **options)
+        p = subprocess.Popen(command, start_new_session=True, env=env, stdin=subprocess.DEVNULL)
         children.append(p)
         return p
 
@@ -99,8 +100,8 @@ def run(config):
         if not usb.stdout.readline():
             sys.exit("no root for the USB devices")
     try:
-        vm = start("./vm", "--no-terminal", "--cpus", str(config["cpus"]), "--memory", str(config["memory_mib"]),
-                   config["disk"], stdin=subprocess.DEVNULL)
+        vm = start(f"{BIN}/vm", "--no-terminal", "--cpus", str(config["cpus"]), "--memory", str(config["memory_mib"]),
+                   config["disk"])
         wulkan = viewer = None
         ready = stopping = poweroff = False
         while vm.poll() is None:
@@ -108,15 +109,15 @@ def run(config):
                 if stopping:
                     if not poweroff and guest_answers():
                         poweroff = True
-                        start(*SSH, "poweroff", stdin=subprocess.DEVNULL)
+                        start(*SSH, "poweroff")
                 else:
                     if wulkan is None or wulkan.poll() is not None:
-                        wulkan = start("wulkan-host", "pool", stdin=subprocess.DEVNULL)
+                        wulkan = start(f"{BIN}/wulkan-host", "pool")
                     if not ready and guest_answers():
                         ready = True
                         if usb:
                             usb.stdin.write(b"\n")
-                        viewer = start("viewer", stdin=subprocess.DEVNULL)
+                        viewer = start(f"{BIN}/viewer")
                 time.sleep(1)
             except KeyboardInterrupt:
                 if stopping:
@@ -146,17 +147,9 @@ def main():
     group.add_argument("--share-usb", nargs="+", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.share_usb:
-        os.chdir(HERE)
         return share_usb(args.share_usb)
-
     config = read_config(args.config)
-    if "IN_NIX_SHELL" not in os.environ:
-        path = os.path.abspath(args.config)
-        os.chdir(HERE)
-        # sys.executable, because macOS' /usr/bin/python3 fails in Nix' environment.
-        os.execvp("nix", ["nix", "develop", "-c", sys.executable, os.path.abspath(__file__), path])
-    os.chdir(HERE)
-    subprocess.check_call(["make", "-s", "vm", "vm-usb"])
+    os.chdir(os.path.dirname(os.path.abspath(args.config)))
     return run(config)
 
 

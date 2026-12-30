@@ -48,13 +48,27 @@ For Bluetooth adapters, the image only has Realtek's firmware (as in the TP-Link
 
 ## macOS
 
-`nix develop` and `make run` also work on a Mac. The image and our kernel contain Linux programs, so a Mac cannot build them without a Linux builder. Build them on an aarch64 Linux machine with Nix, and copy them here:
+The disk and our kernel contain Linux programs, so a Mac cannot build them without a Linux builder. Build them on an aarch64 Linux machine with Nix, and copy them here:
 
 ```sh
-nix build .#nixos-disk -o disk && nix build .#kernel -o kernel   # on Linux, in a copy of this repository
-scp linux:workvm/disk nixos.img && chmod u+w nixos.img           # on the Mac
+nix build .#guest                                                # on Linux, in a copy of this repository
+scp linux:workvm/result/nixos.img linux:workvm/result/Image .    # on the Mac
+chmod u+w nixos.img Image
 truncate -s 8G nixos.img                                         # room to grow, never smaller than the image
-scp linux:workvm/kernel/Image Image
+```
+
+The programs for the Mac are in the flake's default package:
+
+```sh
+nix build                          # workvm, vm, vm-shell, vm-usb, wulkan-host and viewer in result/bin
+result/bin/workvm workvm.json      # or without the first step: nix run . -- workvm.json
+```
+
+They need no `nix develop`, and work with the VM in the current directory. After you change their source, run `nix build` again. On Linux, the same package has all but `workvm` and `viewer`.
+
+`nix develop` and `make run` also work on a Mac, with the kernel and the memory for wulkan as variables:
+
+```sh
 VM_KERNEL=Image VM_POOL=pool make run
 ```
 
@@ -62,13 +76,9 @@ Without `VM_KERNEL`, the VM boots libkrun's kernel. `VM_POOL` is the memory for 
 
 `nix develop .#kernel` and `make test` are Linux-only so far.
 
-### All in one command
+### workvm
 
-With `Image` and the disk in place, `workvm` starts the VM with `wulkan-host`, the viewer (both described below), and `vm-usb` for each USB device:
-
-```sh
-./workvm workvm.json
-```
+`workvm` starts the VM with `wulkan-host`, the viewer (both described below), and `vm-usb` for each USB device. It reads its settings from a JSON file:
 
 ```json
 {
@@ -79,11 +89,11 @@ With `Image` and the disk in place, `workvm` starts the VM with `wulkan-host`, t
 }
 ```
 
-- The path of the disk is relative to the JSON file. All settings but `disk` are optional.
+- `Image`, the disk, and the VM's sockets are in the directory of the JSON file. All settings but `disk` are optional.
 - With USB devices, it asks for your `sudo` password once, at the start. A device can be plugged in later, or again.
-- Closing the viewer leaves the VM running. To open it again, run `nix develop -c viewer`.
+- Closing the viewer leaves the VM running. To open it again, run `result/bin/viewer` in the directory of the VM.
 - Ctrl-C shuts the VM down, a second Ctrl-C kills it.
-- It runs `vm --no-terminal`, which drops the output of the VM's console. To see why a VM does not boot, run `vm` by hand, as above.
+- It runs `vm --no-terminal`, which drops the output of the VM's console. To see why a VM does not boot, start it with `make run`, as above.
 
 `vm` starts gvproxy and stops it when the VM ends. Its log is `$TMPDIR/vm-gvproxy.log`.
 

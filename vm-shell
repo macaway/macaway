@@ -2,7 +2,14 @@
 # Opens a root shell in the VM, or runs a command there: vm-shell [COMMAND...]
 # If the VM is not running, starts it in the background. `vm-shell poweroff` stops it.
 set -euo pipefail
-cd "$(dirname "$0")"
+
+here=$(cd "$(dirname "$0")" && pwd)
+start=("$here/vm" nixos.img)
+# In the repository. The flake's package uses the VM in the current directory.
+if [ -e "$here/flake.nix" ]; then
+    cd "$here"
+    [ -n "${IN_NIX_SHELL:-}" ] || start=(nix develop -c "${start[@]}")
+fi
 
 # The socket belongs to this user, so there is no host key to check.
 ssh=(ssh -o ProxyCommand="nc -U vsock-ssh.sock" -o StrictHostKeyChecking=no
@@ -15,8 +22,6 @@ if ! answers && ! nc -w 1 -U vsock-ssh.sock >/dev/null 2>&1 </dev/null; then
     if [ -z "${VM_KERNEL:-}" ] && [ -e Image ]; then
         export VM_KERNEL=Image VM_POOL="${VM_POOL:-pool}"
     fi
-    start=(./vm nixos.img)
-    [ -n "${IN_NIX_SHELL:-}" ] || start=(nix develop -c "${start[@]}")
     echo "starting the VM, its console is in vm.log" >&2
     nohup "${start[@]}" >vm.log 2>&1 </dev/null &
     vm=$!
