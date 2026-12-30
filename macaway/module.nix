@@ -36,8 +36,8 @@ in
     };
 
     wulkan.poolSize = lib.mkOption {
-      type = lib.types.ints.between 1 2048;
-      default = 2048;
+      type = lib.types.ints.between 1 4096;
+      default = 4096;
       description = "Size in MiB of the memory for buffers that the CPU can map.";
     };
   };

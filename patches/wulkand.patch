@@ -11,10 +11,10 @@ index f0f70af..b57f6e1 100644
  
  ## How it works
 diff --git a/guest/wulkand.c b/guest/wulkand.c
-index 264b4ae..a5c5410 100644
+index 264b4ae..0e26701 100644
 --- a/guest/wulkand.c
 +++ b/guest/wulkand.c
-@@ -1,7 +1,7 @@
+@@ -1,13 +1,15 @@
  /*
   * wulkand [pool size in MiB]
   *
@@ -23,7 +23,15 @@ index 264b4ae..a5c5410 100644
   * vsock and hands both to the kernel module. Starts over when the host goes away.
   */
  #define _GNU_SOURCE
-@@ -24,12 +24,7 @@
+ #include <errno.h>
+ #include <fcntl.h>
++#include <glob.h>
+ #include <poll.h>
++#include <stdbool.h>
+ #include <stdint.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -24,12 +26,7 @@
  #include "../proto/wulkan_ioctl.h"
  #include "../proto/wulkan_proto.h"
  
@@ -37,7 +45,7 @@ index 264b4ae..a5c5410 100644
  #define FUSE_MAGIC 0x65735546
  
  static void die(const char *what)
-@@ -44,27 +39,10 @@ static void mount_share(void)
+@@ -44,27 +41,21 @@ static void mount_share(void)
  
  	if (!statfs(SHARE, &fs) && fs.f_type == FUSE_MAGIC)
  		return;
@@ -51,10 +59,12 @@ index 264b4ae..a5c5410 100644
 -	/* or WSL's unmount in another mount namespace takes this one with it */
 -	if (mount(NULL, SHARE, NULL, MS_PRIVATE, NULL))
 -		die("make " SHARE " private");
--}
--
+ }
+ 
 -static void read_vm_id(char *id, size_t size)
--{
++/* Pools of a wulkand that ended before the host took them. */
++static void remove_pools(void)
+ {
 -	FILE *p = popen("wslinfo --vm-id", "r");
 -
 -	if (!p || !fgets(id, size, p) || pclose(p))
@@ -63,10 +73,16 @@ index 264b4ae..a5c5410 100644
 -	for (char *c = id; *c; c++)
 -		if (*c >= 'A' && *c <= 'Z')
 -			*c += 'a' - 'A';
++	glob_t pools;
++
++	if (!glob(SHARE "/wulkan-*", 0, NULL, &pools))
++		for (size_t i = 0; i < pools.gl_pathc; i++)
++			unlink(pools.gl_pathv[i]);
++	globfree(&pools);
  }
  
  static int listen_vsock(void)
-@@ -79,7 +57,6 @@ static int listen_vsock(void)
+@@ -79,7 +70,6 @@ static int listen_vsock(void)
  	return fd;
  }
  
@@ -74,7 +90,7 @@ index 264b4ae..a5c5410 100644
  static int create_pool(const char *name, uint64_t size)
  {
  	char path[300];
-@@ -108,7 +85,7 @@ static int read_all(int fd, void *buf, size_t len)
+@@ -108,7 +98,7 @@ static int read_all(int fd, void *buf, size_t len)
  }
  
  /* Serves one connection, returns when it ends. */
@@ -83,16 +99,31 @@ index 264b4ae..a5c5410 100644
  {
  	struct {
  		struct wk_msg msg;
-@@ -120,7 +97,7 @@ static void serve(int sock, int pool, const char *section, uint64_t pool_size)
+@@ -119,11 +109,19 @@ static void serve(int sock, int pool, const char *section, uint64_t pool_size)
+ 	};
  	struct wk_msg msg;
  	char capset[4096];
++	char path[300];
++
++	snprintf(hi.hello.section, sizeof(hi.hello.section), "%s", name);
++	bool ok = write(sock, &hi, sizeof(hi)) == sizeof(hi) && !read_all(sock, &msg, sizeof(msg)) &&
++		  msg.type == WK_CAPSET && msg.len <= sizeof(capset) &&
++		  !read_all(sock, capset, msg.len);
  
 -	snprintf(hi.hello.section, sizeof(hi.hello.section), "%s", section);
-+	snprintf(hi.hello.section, sizeof(hi.hello.section), "%s", name);
- 	if (write(sock, &hi, sizeof(hi)) != sizeof(hi) || read_all(sock, &msg, sizeof(msg)) ||
- 	    msg.type != WK_CAPSET || msg.len > sizeof(capset) ||
- 	    read_all(sock, capset, msg.len)) {
-@@ -151,14 +128,13 @@ static void serve(int sock, int pool, const char *section, uint64_t pool_size)
+-	if (write(sock, &hi, sizeof(hi)) != sizeof(hi) || read_all(sock, &msg, sizeof(msg)) ||
+-	    msg.type != WK_CAPSET || msg.len > sizeof(capset) ||
+-	    read_all(sock, capset, msg.len)) {
++	/* The host has opened it by now. Later, looking up its name could make the kernel
++	 * drop pages that are mapped.
++	 */
++	snprintf(path, sizeof(path), SHARE "/%s", name);
++	unlink(path);
++	if (!ok) {
+ 		fprintf(stderr, "wulkand: handshake with the host failed\n");
+ 		return;
+ 	}
+@@ -151,14 +149,14 @@ static void serve(int sock, int pool, const char *section, uint64_t pool_size)
  int main(int argc, char **argv)
  {
  	uint64_t size = (argc > 1 ? strtoull(argv[1], NULL, 10) : 2048) << 20;
@@ -105,10 +136,11 @@ index 264b4ae..a5c5410 100644
  	}
  	mount_share();
 -	read_vm_id(id, sizeof(id));
++	remove_pools();
  
  	int listener = listen_vsock();
  
-@@ -169,11 +145,10 @@ int main(int argc, char **argv)
+@@ -169,11 +167,10 @@ int main(int argc, char **argv)
  			die("accept");
  		/* a new pool each time: buffers of the last one may still be mapped */
  		snprintf(name, sizeof(name), "wulkan-%d-%u", getpid(), n);

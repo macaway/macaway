@@ -169,6 +169,7 @@
         patches = (old.patches or [ ]) ++ [
           ./patches/libkrun-macos-dax.patch
           ./patches/libkrun-macos-qos.patch
+          ./patches/libkrun-macos-shared-memory.patch
         ];
         makeFlags = [
           "PREFIX=${placeholder "out"}"

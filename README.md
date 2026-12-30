@@ -252,7 +252,9 @@ The host is virglrenderer's Venus renderer (the part of QEMU's virtio-gpu that r
 
 The image builds `wulkan.ko` and the daemon `wulkand` for the flake's kernel, patched with `wulkand.patch` for that kernel and for this VM instead of WSL. On boot, the `wulkand` service loads the module and waits for a host on vsock port 6432. Once one connects, `/dev/dri/renderD128` and a virtual display (`card0`) appear. With libkrun's kernel the service is skipped.
 
-`vm` provides the two things wulkand needs: port 6432 as the socket `vsock-wulkan.sock`, and with `VM_POOL` set, a directory shared with the guest as memory that both sides map (the "pool", a virtiofs DAX window). The pool is at most 2 GiB (`macaway.wulkan.poolSize`), shared by all guest programs.
+`vm` provides the two things wulkand needs: port 6432 as the socket `vsock-wulkan.sock`, and with `VM_POOL` set, a directory shared with the guest as memory that both sides map (the "pool", a virtiofs DAX window). The pool is at most 4 GiB (`macaway.wulkan.poolSize`), shared by all guest programs. It uses the Mac's memory only for the parts that were used once.
+
+On a Mac, the pool is not a file on the disk (macOS can still swap it out, like all memory): `wulkan-host` creates it as shared memory, and libkrun maps this memory in place of the file in `VM_POOL`, which stays empty (`libkrun-macos-shared-memory.patch`). On Linux, use a directory on a tmpfs, for example `VM_POOL=/dev/shm/pool`.
 
 To update wulkan or the renderer, run `nix flake update wulkan virglrenderer`. The patches may need changes then. `freerdp-macos-viewer.patch`, `virglrenderer-pool.patch`, and `wulkand.patch` are the difference between the branch `macaway` of each fork and the revision in `flake.lock`.
 

@@ -2,8 +2,8 @@
  * wulkan-host: runs the Vulkan commands of the VM with the host's Vulkan driver.
  *
  * Connects to the wulkand daemon in the VM through the Unix socket that libkrun maps to
- * its vsock port, maps the memory it shares with the VM (a file in the pool directory),
- * and runs one Venus context (a thread) per guest process.
+ * its vsock port, maps the memory it shares with the VM (a file in the pool directory, on
+ * macOS shared memory in its place), and runs one Venus context (a thread) per guest process.
  *
  * Ported from the Windows host in github.com/weaselway/wulkand (host/main.c).
  */
@@ -36,6 +36,7 @@
 static int sock = -1;
 static pthread_mutex_t send_lock = PTHREAD_MUTEX_INITIALIZER;
 static char pool_path[4096];
+static char pool_shm[32]; /* macOS only */
 
 static void
 log_line(UNUSED enum virgl_log_level_flags level, const char *msg, UNUSED void *data)
@@ -53,6 +54,8 @@ quit(int status, const char *what)
    fprintf(stderr, "wulkan-host: %s\n", what);
    if (pool_path[0])
       unlink(pool_path);
+   if (pool_shm[0])
+      shm_unlink(pool_shm); /* libkrun does this when the guest first maps it */
    _exit(status);
 }
 
@@ -403,13 +406,22 @@ map_pool(const char *dir, const char *name, uint64_t size)
    if (snprintf(pool_path, sizeof(pool_path), "%s/%s", dir, name) >= (int)sizeof(pool_path))
       quit(1, "pool path too long");
 
-   const int fd = open(pool_path, O_RDWR | O_NOFOLLOW | O_CLOEXEC);
+   int fd = open(pool_path, O_RDWR | O_NOFOLLOW | O_CLOEXEC);
    struct stat st;
    if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_nlink != 1 || !size ||
        (uint64_t)st.st_size < size) {
       pool_path[0] = 0;
       quit(1, "cannot open the pool file");
    }
+#ifdef __APPLE__
+   /* macOS would write the file to the disk. The VM maps this memory instead of it, see
+    * patches/libkrun-macos-shared-memory.patch. */
+   close(fd);
+   snprintf(pool_shm, sizeof(pool_shm), "/wulkan-%llu", (unsigned long long)st.st_ino);
+   fd = shm_open(pool_shm, O_RDWR | O_CREAT | O_EXCL, 0600);
+   if (fd < 0 || ftruncate(fd, size))
+      quit(1, "cannot create the pool's memory");
+#endif
    void *base = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
    close(fd);
    if (base == MAP_FAILED)

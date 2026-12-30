@@ -1,0 +1,88 @@
+Lets a process on the host put memory in place of a file of a virtiofs DAX share.
+
+A file on a disk is written there from time to time, also while it is mapped. macOS has no
+tmpfs that works without root. With this, wulkan-host makes a shared memory object that is
+named after the inode number of a file, and DAX maps the object instead of the file.
+
+diff --git a/src/devices/src/virtio/fs/macos/passthrough.rs b/src/devices/src/virtio/fs/macos/passthrough.rs
+index 811f783..edbb2dc 100644
+--- a/src/devices/src/virtio/fs/macos/passthrough.rs
++++ b/src/devices/src/virtio/fs/macos/passthrough.rs
+@@ -54,6 +54,8 @@ struct InodeData {
+     dev: i32,
+     refcount: AtomicU64,
+     unlinked_fd: AtomicI64,
++    // Shared memory that is mapped in place of the file, see `open_shared_memory`.
++    shared_memory: Mutex<Option<File>>,
+ }
+ 
+ enum InodeHandle {
+@@ -778,6 +780,33 @@ impl PassthroughFs {
+         Ok(unsafe { File::from_raw_fd(fd) })
+     }
+ 
++    // A process on the host can put memory in place of a file: a shared memory object named
++    // after the file's inode number. The memory goes away with its last user, and macOS never
++    // writes it to a file system. The name is removed at once, so nothing is left over.
++    fn open_shared_memory(&self, inode: Inode) -> io::Result<Option<File>> {
++        let data = self
++            .inodes
++            .read()
++            .unwrap()
++            .get(&inode)
++            .cloned()
++            .ok_or_else(ebadf)?;
++
++        let mut shared_memory = data.shared_memory.lock().unwrap();
++        if shared_memory.is_none() {
++            let name = CString::new(format!("/wulkan-{}", data.ino)).map_err(|_| einval())?;
++            // Safe because this doesn't modify any memory and we check the return value.
++            let fd = unsafe { libc::shm_open(name.as_ptr(), libc::O_RDWR) };
++            if fd < 0 {
++                return Ok(None);
++            }
++            unsafe { libc::shm_unlink(name.as_ptr()) };
++            // Safe because we just opened this fd.
++            *shared_memory = Some(unsafe { File::from_raw_fd(fd) });
++        }
++        shared_memory.as_ref().map(File::try_clone).transpose()
++    }
++
+     fn do_readdir<F>(
+         &self,
+         inode: Inode,
+@@ -1374,6 +1403,7 @@ impl FileSystem for PassthroughFs {
+                 dev: st.st_dev,
+                 refcount: AtomicU64::new(2),
+                 unlinked_fd: AtomicI64::new(-1),
++                shared_memory: Mutex::new(None),
+             }),
+         );
+ 
+@@ -1467,6 +1497,7 @@ impl FileSystem for PassthroughFs {
+                     dev: st.st_dev,
+                     refcount: AtomicU64::new(1),
+                     unlinked_fd: AtomicI64::new(-1),
++                    shared_memory: Mutex::new(None),
+                 }),
+             );
+ 
+@@ -2720,10 +2751,14 @@ impl FileSystem for PassthroughFs {
+         // HVF refuses shared mappings of files opened O_RDONLY. The guest still gets no
+         // write access. A file that cannot be opened for writing is mapped privately, and
+         // the guest does not see later changes to it.
+-        let (file, map_flags) = match self.open_inode(inode, libc::O_RDWR) {
+-            Ok(file) => (file, libc::MAP_SHARED),
+-            Err(e) if writable => return Err(e),
+-            Err(_) => (self.open_inode(inode, libc::O_RDONLY)?, libc::MAP_PRIVATE),
++        let (file, map_flags) = if let Some(memory) = self.open_shared_memory(inode)? {
++            (memory, libc::MAP_SHARED)
++        } else {
++            match self.open_inode(inode, libc::O_RDWR) {
++                Ok(file) => (file, libc::MAP_SHARED),
++                Err(e) if writable => return Err(e),
++                Err(_) => (self.open_inode(inode, libc::O_RDONLY)?, libc::MAP_PRIVATE),
++            }
+         };
+         let fd = file.as_raw_fd();
+ 

@@ -42,7 +42,7 @@
 #define VSOCK_USB_PORT 3240
 #define VSOCK_USB_SOCK "vsock-usb.sock"
 // Address space for files that the guest maps directly (DAX).
-#define POOL_WINDOW_SIZE (2560ULL << 20)
+#define POOL_WINDOW_SIZE (5120ULL << 20)
 
 static void die(const char *what) {
     perror(what);
