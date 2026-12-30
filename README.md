@@ -42,7 +42,9 @@ sudo ./vm-usb 18d1:4eed         # VENDOR:PRODUCT
 
 The host cannot use the device meanwhile. `sudo` is needed if a driver of the host holds the device, as for cameras and microphones. Start `vm-usb` once per device, in the directory of the VM.
 
-libkrun has no USB controller, so the device goes through USB/IP (Linux's protocol for USB over a network) on vsock. `vm-usb` uses libusb on the host, and the guest's kernel has the other end. This needs our kernel, which has drivers for cameras and audio. For other devices, add their drivers to `kernel.config`.
+libkrun has no USB controller, so the device goes through USB/IP (Linux's protocol for USB over a network) on vsock. `vm-usb` uses libusb on the host, and the guest's kernel has the other end. This needs our kernel, which has drivers for cameras, audio and Bluetooth adapters. For other devices, add their drivers to `kernel.config`.
+
+For Bluetooth adapters, the image only has Realtek's firmware (as in the TP-Link UB500). Intel and MediaTek adapters need theirs added to `hardware.firmware` in `desktop.nix`, and MediaTek's also need `CONFIG_BT_HCIBTUSB_MTK`.
 
 ## macOS
 

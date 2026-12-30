@@ -1,5 +1,9 @@
 # The VM's desktop: GNOME, see weaselway/ for how it gets on the screen.
-{ pkgs, ... }:
+{
+  config,
+  pkgs,
+  ...
+}:
 {
   weaselway = {
     enable = true;
@@ -8,9 +12,21 @@
 
   services.desktopManager.gnome.enable = true;
   services.gnome.core-apps.enable = false;
-  # The VM has no such hardware, and dhcpcd sets up the network.
+  # dhcpcd sets up the network.
   networking.networkmanager.enable = false;
-  hardware.bluetooth.enable = false;
+  # For adapters given to the VM with vm-usb. Of the common ones, only Realtek's
+  # need firmware. All of linux-firmware is 1.9 GiB.
+  hardware.bluetooth.enable = true;
+  hardware.firmware = [
+    (pkgs.runCommand "bluetooth-firmware" { } ''
+      mkdir -p $out/lib/firmware
+      cp -a ${pkgs.linux-firmware}/lib/firmware/rtl_bt $out/lib/firmware/
+    '')
+  ];
+  # NixOS only tells the kernel where the firmware is if boot.kernel.enable is set.
+  systemd.tmpfiles.rules = [
+    "w /sys/module/firmware_class/parameters/path - - - - ${config.hardware.firmware}/lib/firmware"
+  ];
   services.gnome.gnome-initial-setup.enable = false;
   services.gnome.gnome-remote-desktop.enable = false;
   environment.gnome.excludePackages = [ pkgs.orca ];
