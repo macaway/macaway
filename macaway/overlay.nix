@@ -39,7 +39,10 @@ in
         patches =
           old.patches
           ++ lib.filesystem.listFilesRecursive ../patches/weaselway/mesa
-          ++ [ ../patches/mesa-zink-modifier-features.patch ];
+          ++ [
+            ../patches/mesa-zink-modifier-features.patch
+            ../patches/mesa-zink-map-write-keep-contents.patch
+          ];
         # For drivers that are not built.
         mesonFlags = old.mesonFlags ++ [
           (lib.mesonEnable "gallium-va" false)

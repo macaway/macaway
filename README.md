@@ -218,6 +218,7 @@ macOS lets every program of the Mac open these IOSurfaces by their number, so ot
 - The shell and OpenGL programs use zink (Mesa's OpenGL on Vulkan) on Venus. GTK programs use Venus directly.
 - Programs pass their windows to the shell, and the shell its frames to the display, as dma-bufs (handles to GPU memory). The pictures stay in GPU memory.
 - `mesa-zink-modifier-features.patch` makes zink use the features of an image's own memory layout. Without it, zink treats shared images as not renderable, because KosmicKrisp cannot render to linear ones.
+- `mesa-zink-map-write-keep-contents.patch` keeps the rest of a buffer when a program maps it only to write a part of it.
 - `mutter-background-monitors-changed.patch` redraws the workspace backgrounds in the overview when the window size changes.
 
 To change the session, set `macaway.session` in `/etc/nixos/configuration.nix`, or start another one by hand as the user `user`:
