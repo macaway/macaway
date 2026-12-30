@@ -10,22 +10,6 @@
   ...
 }:
 let
-  # wulkan.ko for the flake's kernel, and its daemon.
-  wulkanPackage = pkgs.stdenv.mkDerivation {
-    name = "wulkan";
-    src = wulkan;
-    nativeBuildInputs = kernel.moduleBuildDependencies;
-    # Upstream builds against WSL's older kernels. Linux 7.4 renamed parts of DRM.
-    patches = [ ./wulkan-linux-7.4.patch ];
-    buildPhase = ''
-      make -C kmod KDIR=${kernel.dev}/lib/modules/${kernel.modDirVersion}/build
-      make -C guest
-    '';
-    installPhase = ''
-      install -Dm644 kmod/wulkan.ko $out/lib/wulkan.ko
-      install -D guest/wulkand $out/bin/wulkand
-    '';
-  };
   # Two processes share images through dma-bufs, to check wulkan and its host.
   wulkanDmabufTest = pkgs.stdenv.mkDerivation {
     name = "wulkan-dmabuf-test";
@@ -38,16 +22,16 @@ let
     buildFlags = [ "dmabuf" ];
     installPhase = "install -D dmabuf $out/bin/wulkan-dmabuf-test";
   };
-  # wulkand names the pool after the Windows VM, which only matters on Windows.
-  wslinfo = pkgs.writeShellScriptBin "wslinfo" "echo workvm";
 in
 {
   imports = [
     "${modulesPath}/profiles/minimal.nix"
+    ./weaselway/module.nix
     ./desktop.nix
   ];
 
   nixpkgs.hostPlatform = "aarch64-linux";
+  nixpkgs.overlays = [ (import ./weaselway/overlay.nix { inherit weaselway wulkan kernel; }) ];
   system.stateVersion = "26.11";
   nix.settings.experimental-features = [
     "nix-command"
@@ -81,25 +65,8 @@ in
     wulkanDmabufTest
   ];
 
-  hardware.graphics.enable = true; # Mesa
   programs.sway.enable = true;
 
-  # Waits for the host on vsock port 6432 and then brings up the DRM device.
-  # The pool is a file on the virtiofs "wslg", see vm.c.
-  systemd.services.wulkand = {
-    wantedBy = [ "multi-user.target" ];
-    # Only the flake's kernel can load modules.
-    unitConfig.ConditionKernelVersion = ">=7.4";
-    path = [ wslinfo ];
-    serviceConfig = {
-      ExecStartPre = pkgs.writeShellScript "load-wulkan" ''
-        [ -e /sys/module/wulkan ] || ${pkgs.kmod}/bin/insmod ${wulkanPackage}/lib/wulkan.ko
-      '';
-      ExecStart = "${wulkanPackage}/bin/wulkand 2048"; # pool size in MiB
-      Restart = "always";
-      RestartSec = 1;
-    };
-  };
   # nixos-rebuild inside the VM evaluates the flake, which needs these inputs.
   system.extraDependencies = [
     wulkan.outPath

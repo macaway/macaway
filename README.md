@@ -129,16 +129,25 @@ The pictures reach the Mac's screen without a copy:
 
 macOS lets every program of the Mac open these IOSurfaces by their number, so other local programs could read the guest's screen.
 
-The session is set up in `desktop.nix`:
+The session comes from [weaselway](https://github.com/weaselway/weaselway). `weaselway/` has its NixOS module, its overlay, and its start script without the parts for WSL. The patches to Mesa and to the compositors (mutter, KWin, Hyprland) come from weaselway's flake input. `desktop.nix` has the settings of this VM.
 
 - The shell and OpenGL programs use zink (Mesa's OpenGL on Vulkan) on Venus. GTK programs use Venus directly.
 - Programs pass their windows to the shell, and the shell its frames to the display, as dma-bufs (handles to GPU memory). The pictures stay in GPU memory.
-- The guest's Mesa and mutter (GNOME's compositor) have weaselway's fixes. `mesa-zink-modifier-features.patch` makes zink use the features of an image's own memory layout. Without it, zink treats shared images as not renderable, because KosmicKrisp cannot render to linear ones.
+- `mesa-zink-modifier-features.patch` makes zink use the features of an image's own memory layout. Without it, zink treats shared images as not renderable, because KosmicKrisp cannot render to linear ones.
 
-To see whether it runs, use `systemctl status desktop` and `journalctl _UID=1000`. With lavapipe on the host, the session needs `LIBGL_ALWAYS_SOFTWARE=1`:
+To change the session, set `weaselway.session` in `desktop.nix`, or start another one by hand as the user `user`:
 
 ```sh
-systemctl edit --runtime --stdin desktop <<< $'[Service]\nEnvironment=LIBGL_ALWAYS_SOFTWARE=1'
+ww-start-session stop
+ww-start-session gnome-shell   # or gnome, plasma, kwin, custom
+```
+
+`custom` starts the program `custom-weaselway-session`, for example a script that ends in `exec sway`. Plasma needs `services.desktopManager.plasma6.enable`.
+
+To see whether it runs, use `systemctl status weaselway-session` and `journalctl _UID=1000`. With lavapipe on the host, the session needs `LIBGL_ALWAYS_SOFTWARE=1`:
+
+```sh
+systemctl edit --runtime --stdin weaselway-session <<< $'[Service]\nEnvironment=LIBGL_ALWAYS_SOFTWARE=1'
 ```
 
 ### How the host works
@@ -152,7 +161,7 @@ The host is virglrenderer's Venus renderer (the part of QEMU's virtio-gpu that r
 
 The image builds `wulkan.ko` and the daemon `wulkand` for the flake's kernel, patched with `wulkan-linux-7.4.patch`. On boot, the `wulkand` service loads the module and waits for a host on vsock port 6432. Once one connects, `/dev/dri/renderD128` and a virtual display (`card0`) appear. With libkrun's kernel the service is skipped.
 
-`vm` provides the two things wulkand needs: port 6432 as the socket `vsock-wulkan.sock`, and with `VM_POOL` set, a directory shared with the guest as memory that both sides map (the "pool", a virtiofs DAX window). The pool is at most 2 GiB (set in `nixos.nix`), shared by all guest programs.
+`vm` provides the two things wulkand needs: port 6432 as the socket `vsock-wulkan.sock`, and with `VM_POOL` set, a directory shared with the guest as memory that both sides map (the "pool", a virtiofs DAX window). The pool is at most 2 GiB (`weaselway.wulkan.poolSize`), shared by all guest programs.
 
 To update wulkan or the renderer, run `nix flake update wulkan virglrenderer`. `virglrenderer-pool.patch` may need changes then.
 
