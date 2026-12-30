@@ -248,6 +248,8 @@ The host is virglrenderer's Venus renderer (the part of QEMU's virtio-gpu that r
 - If all memory of the GPU is host-visible, the guest gets an additional memory type that is not. Otherwise everything would be in the pool, where KosmicKrisp cannot place images with optimal tiling.
 - The guest's dma-buf and DRM format modifier extensions are implemented with these two. The modifier `0x7000000000000002` marks images that `card0` accepts for display. On macOS their memory is an IOSurface, which the viewer can open.
 
+`virglrenderer-pipeline-failures.patch` (upstream merge request [!1706](https://gitlab.freedesktop.org/virgl/virglrenderer/-/merge_requests/1706)) drops the draws of a pipeline that the Mac's driver cannot create. Without it, the program loses its GPU device.
+
 The image builds `wulkan.ko` and the daemon `wulkand` for the flake's kernel, patched with `wulkand.patch` for that kernel and for this VM instead of WSL. On boot, the `wulkand` service loads the module and waits for a host on vsock port 6432. Once one connects, `/dev/dri/renderD128` and a virtual display (`card0`) appear. With libkrun's kernel the service is skipped.
 
 `vm` provides the two things wulkand needs: port 6432 as the socket `vsock-wulkan.sock`, and with `VM_POOL` set, a directory shared with the guest as memory that both sides map (the "pool", a virtiofs DAX window). The pool is at most 2 GiB (`macaway.wulkan.poolSize`), shared by all guest programs.

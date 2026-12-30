@@ -1,4 +1,4 @@
-# Builds wulkan-host from virglrenderer with virglrenderer-pool.patch and from venus-protocol
+# Builds wulkan-host from virglrenderer with the patches in ../patches and from venus-protocol
 # (needs Python's mako).
 VIRGLRENDERER  ?= ../../virglrenderer
 VENUS_PROTOCOL ?= ../../venus-protocol

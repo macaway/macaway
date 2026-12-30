@@ -7,7 +7,7 @@
     url = "github:weaselway/wulkand";
     flake = false;
   };
-  # The Venus renderer of wulkan-host, patched with virglrenderer-pool.patch.
+  # The Venus renderer of wulkan-host, patched with the virglrenderer patches in patches/.
   inputs.virglrenderer = {
     url = "github:weaselway/virglrenderer";
     flake = false;
@@ -92,9 +92,12 @@
         makeFlags = [
           "VIRGLRENDERER=${
             pkgs.applyPatches {
-              name = "virglrenderer-pool";
+              name = "virglrenderer-patched";
               src = virglrenderer;
-              patches = [ ./patches/virglrenderer-pool.patch ];
+              patches = [
+                ./patches/virglrenderer-pool.patch
+                ./patches/virglrenderer-pipeline-failures.patch
+              ];
             }
           }"
           "VENUS_PROTOCOL=${venus-protocol}"
