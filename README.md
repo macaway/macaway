@@ -78,7 +78,7 @@ Without `VM_KERNEL`, the VM boots libkrun's kernel. `VM_POOL` is the memory for 
 
 ### workvm
 
-`workvm` starts the VM with `wulkan-host`, the viewer (both described below), and `vm-usb` for each USB device. It reads its settings from a JSON file:
+`workvm` starts the VM with `wulkan-host` (described below), and `vm-usb` for each USB device. It reads its settings from a JSON file:
 
 ```json
 {
@@ -91,7 +91,7 @@ Without `VM_KERNEL`, the VM boots libkrun's kernel. `VM_POOL` is the memory for 
 
 - `Image`, the disk, and the VM's sockets are in the directory of the JSON file. All settings but `disk` are optional.
 - With USB devices, it asks for your `sudo` password once, at the start. A device can be plugged in later, or again.
-- Closing the viewer leaves the VM running. To open it again, run `result/bin/viewer` in the directory of the VM.
+- To see the desktop, run `result/bin/viewer` in the directory of the VM once `workvm` says that the VM is up. Closing the viewer leaves the VM running.
 - Ctrl-C shuts the VM down, a second Ctrl-C kills it.
 - It runs `vm --no-terminal`, which drops the output of the VM's console. To see why a VM does not boot, start it with `make run`, as above.
 

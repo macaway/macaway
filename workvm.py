@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Runs the VM with its desktop on a Mac: vm, wulkan-host, the viewer, and vm-usb
-for each USB device. Ctrl-C shuts the VM down, a second Ctrl-C kills it.
+"""Runs the VM on a Mac: vm, wulkan-host, and vm-usb for each USB device. Ctrl-C
+shuts the VM down, a second Ctrl-C kills it. Run viewer to see the desktop.
 
 It works in the directory of CONFIG, with the kernel in the file Image."""
 import argparse
@@ -102,7 +102,7 @@ def run(config):
     try:
         vm = start(f"{BIN}/vm", "--no-terminal", "--cpus", str(config["cpus"]), "--memory", str(config["memory_mib"]),
                    config["disk"])
-        wulkan = viewer = None
+        wulkan = None
         ready = stopping = poweroff = False
         while vm.poll() is None:
             try:
@@ -117,14 +117,12 @@ def run(config):
                         ready = True
                         if usb:
                             usb.stdin.write(b"\n")
-                        viewer = start(f"{BIN}/viewer")
+                        print("the VM is up, `viewer` shows its desktop", flush=True)
                 time.sleep(1)
             except KeyboardInterrupt:
                 if stopping:
                     break
                 stopping = True
-                if viewer and viewer.poll() is None:
-                    viewer.terminate()  # or it tries to connect again
                 print("\nshutting the VM down, press Ctrl-C again to kill it", flush=True)
         return vm.poll() or 0
     finally:
