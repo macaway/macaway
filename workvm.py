@@ -4,6 +4,7 @@ shuts the VM down, a second Ctrl-C kills it. Run viewer to see the desktop.
 
 It works in the directory of CONFIG, with the kernel in the file Image."""
 import argparse
+import fcntl
 import json
 import os
 import signal
@@ -76,7 +77,20 @@ def guest_answers():
                            start_new_session=True) == 0
 
 
+def check_disk(path):
+    """Exits if a VM uses the disk. `vm` locks it too, but fails only after this
+    script asked for the password, and then found the other VM's sockets."""
+    try:
+        with open(path) as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit(f"{path} is in use, so its VM is already running. `vm-shell poweroff` stops it.")
+    except OSError as e:
+        sys.exit(f"{path}: {e.strerror}")
+
+
 def run(config):
+    check_disk(config["disk"])
     env = dict(os.environ, VM_POOL="pool")
     if os.path.exists("Image"):
         env.setdefault("VM_KERNEL", "Image")
