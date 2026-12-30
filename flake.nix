@@ -204,6 +204,7 @@
               ./patches/mesa-kosmickrisp-texture-import.patch
               ./patches/mesa-kosmickrisp-rgb32-texel-buffers.patch
               ./patches/mesa-kosmickrisp-deep-3d-images.patch
+              ./patches/mesa-kosmickrisp-integer-targets.patch
             ];
             mesonFlags = old.mesonFlags ++ [
               "-Dopengl=false"
