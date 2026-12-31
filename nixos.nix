@@ -162,7 +162,10 @@ in
 
           # Some room for the XFS metadata and log, and for the first boot.
           truncate -s $(($(du -sm root | cut -f1) * 12 / 10 + 200))M $out
-          fakeroot mkfs.xfs -q -L nixos -p root $out
+          # One allocation group: mkfs fills some of several up to the last block,
+          # and then XFS shuts down when it needs a block there for its indexes.
+          # mkfs wants two for a spare superblock, which growing the disk adds.
+          fakeroot mkfs.xfs -q -L nixos -d agcount=1 --unsupported -p root $out
         '';
   };
 }
