@@ -48,14 +48,15 @@ For Bluetooth adapters, the image only has Realtek's firmware (as in the TP-Link
 
 ## macOS
 
-The disk and our kernel contain Linux programs, so a Mac cannot build them without a Linux builder. Build them on an aarch64 Linux machine with Nix, and copy them here:
+The disk and our kernel contain Linux programs, which Nix on a Mac cannot build by itself. This command builds them in a temporary VM:
 
 ```sh
-nix build .#guest                                                # on Linux, in a copy of this repository
-scp linux:workvm/result/nixos.img linux:workvm/result/Image .    # on the Mac
-chmod u+w nixos.img Image
-truncate -s 8G nixos.img                                         # room to grow, never smaller than the image
+nix run .#bootstrap-image -- new/nixos.img    # also writes the kernel, new/Image
 ```
+
+It needs no other VM or image, but about 25 GB of free space next to the new disk while it runs. It never replaces files, and at the end, or after Ctrl-C, it deletes all but the two results. The disk has 16 GB, and only the used part takes space on the Mac. The temporary VM is a small Linux with Nix and busybox (`bootstrap-init.sh`), which mounts this repository read-only.
+
+On an aarch64 Linux machine, `nix build .#guest` builds the same two files.
 
 The programs for the Mac are in the flake's default package:
 
@@ -66,19 +67,7 @@ result/bin/macaway macaway.json    # or without the first step: nix run . -- mac
 
 They need no `nix develop`, and work with the VM in the current directory. After you change their source, run `nix build` again. On Linux, the same package has all but `macaway` and `viewer`.
 
-On GitHub, the workflow `.github/workflows/build.yml` builds all of this for each push to `main`, or when you start it by hand. Each run keeps three files for 14 days: `nixos.img.zst`, `Image`, and `macaway-mac.nix.zst` with the Mac programs. Install the disk and the kernel with the VM off (this replaces your disk):
-
-```sh
-nix run nixpkgs#zstd -- -d nixos.img.zst
-truncate -s 16G nixos.img
-```
-
-The Mac programs only run from the Nix store. `sudo` is needed because the file has no signature that Nix trusts:
-
-```sh
-nix run nixpkgs#zstd -- -dc macaway-mac.nix.zst | sudo nix-store --import | tail -1   # prints the package's path
-nix build -o result /nix/store/...-macaway                                            # use that path
-```
+The GitHub workflow `.github/workflows/build.yml` builds the disk, the kernel and the Mac programs for each push to `main`, to check that they build. It keeps no files.
 
 `nix develop` and `make run` also work on a Mac, with the kernel and the memory for wulkan as variables:
 

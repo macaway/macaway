@@ -196,8 +196,9 @@
           '';
         };
 
-      # macOS host: runs the guest image, which needs Linux (or a Linux builder) to build.
+      # macOS host: runs the guest image, which bootstrap-image builds.
       darwin = nixpkgs.legacyPackages.aarch64-darwin;
+      darwin-vm-tools = vm-tools darwin { path = [ darwin.gvproxy ]; };
       # KosmicKrisp, Mesa's Vulkan driver on Metal, for wulkan-host. From Mesa's
       # main branch, because 26.3 has no geometry shaders, and with them zink
       # offers OpenGL 4.6 instead of 2.1.
@@ -316,6 +317,33 @@
           /hotkey-mod:rwin+rshift +sdl-touchpad-gestures /log-level:warn "$@"
       '';
 
+      # The root directory of the VM that builds the guest on a Mac. The programs
+      # are static, so nothing else is needed.
+      bootstrap-root = darwin.runCommand "bootstrap-root.tar" { } ''
+        mkdir -p root/{bin,etc,dev,proc,sys,tmp,repo,out,root}
+        cp ${pkgs.pkgsStatic.nix}/bin/nix ${pkgs.pkgsStatic.busybox}/bin/busybox root/bin/
+        cp ${darwin.cacert}/etc/ssl/certs/ca-bundle.crt root/etc/
+        install -m 755 ${./bootstrap-init.sh} root/init
+        # Only the name: the VM downloads git, for the inputs that are git repositories.
+        echo ${builtins.unsafeDiscardStringContext pkgs.gitMinimal} > root/etc/git-path
+        tar -c --owner=0 --group=0 --numeric-owner -C root -f $out .
+      '';
+      # Builds nixos.img and Image on a Mac.
+      bootstrap-image = darwin.writeShellApplication {
+        name = "bootstrap-image.sh";
+        runtimeInputs = [
+          darwin.coreutils
+          darwin.e2fsprogs
+          darwin.gnused
+          darwin-vm-tools
+        ];
+        runtimeEnv = {
+          BOOTSTRAP_ROOT = bootstrap-root;
+          REPO = self;
+        };
+        text = builtins.readFile ./bootstrap-image.sh;
+      };
+
       shell = pkgs.mkShell {
         nativeBuildInputs = [
           pkgs.pkg-config
@@ -361,7 +389,7 @@
         };
       };
       packages.aarch64-darwin = {
-        inherit kosmickrisp viewer;
+        inherit bootstrap-image kosmickrisp viewer;
         wulkan-host = darwin-wulkan-host;
         default = darwin.symlinkJoin {
           name = "macaway";
@@ -369,9 +397,7 @@
             (darwin.writeScriptBin "macaway" ("#!${darwin.python3}/bin/python3\n" + builtins.readFile ./macaway.py))
             viewer
             darwin-wulkan-host
-            (vm-tools darwin {
-              path = [ darwin.gvproxy ];
-            })
+            darwin-vm-tools
           ];
           meta.mainProgram = "macaway";
         };
