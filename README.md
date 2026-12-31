@@ -99,6 +99,7 @@ Memory that the guest frees goes back to macOS within about 20 seconds: a virtio
 ```
 
 - `Image`, the disk, and the VM's sockets are in the directory of the JSON file. All settings but `disk` are optional.
+- `"nested_virt": true` lets the VM run virtual machines of its own with KVM. This needs an Apple M3 or newer, and our kernel. It is untested, because this project only had an M1 so far. If it works, the guest has `/dev/kvm`.
 - With USB devices, it asks for your `sudo` password once, at the start. A device can be plugged in later, or again.
 - To see the desktop, run `result/bin/viewer` in the directory of the VM once `macaway` says that the VM is up. Closing the viewer leaves the VM running.
 - Ctrl-C shuts the VM down, a second Ctrl-C kills it.

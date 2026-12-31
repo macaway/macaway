@@ -143,7 +143,7 @@ static int start_passt(void) {
 #endif
 
 static void usage(const char *name) {
-    fprintf(stderr, "usage: %s [--cpus N] [--memory MIB] [--no-terminal] DISK\n", name);
+    fprintf(stderr, "usage: %s [--cpus N] [--memory MIB] [--no-terminal] [--nested-virt] DISK\n", name);
     exit(2);
 }
 
@@ -152,18 +152,24 @@ int main(int argc, char **argv) {
         {"cpus", required_argument, NULL, 'c'},
         {"memory", required_argument, NULL, 'm'},
         {"no-terminal", no_argument, NULL, 'n'},
+        {"nested-virt", no_argument, NULL, 'v'},
         {NULL, 0, NULL, 0},
     };
     int cpus = 4, memory = 4096;
-    bool terminal = true;
+    bool terminal = true, nested_virt = false;
     for (int o; (o = getopt_long(argc, argv, "", options, NULL)) != -1;) {
         if (o == 'c') cpus = atoi(optarg);
         else if (o == 'm') memory = atoi(optarg);
         else if (o == 'n') terminal = false;
+        else if (o == 'v') nested_virt = true;
         else usage(argv[0]);
     }
     if (optind != argc - 1 || cpus < 1 || cpus > UINT8_MAX || memory < 1) usage(argv[0]);
     const char *disk = argv[optind];
+    if (nested_virt && !krun_check_nested_virt()) {
+        fprintf(stderr, "vm: this computer has no nested virtualization, which needs an Apple M3 or newer\n");
+        exit(1);
+    }
     umask(077); // who can open the sockets is root in the guest
 
     // Two VMs writing to one image corrupt it.
@@ -262,6 +268,7 @@ int main(int argc, char **argv) {
     KrunVmmBuilder builder = krun_vmm_builder_new();
     CHECK(krun_vmm_builder_vcpus(builder, cpus, &err));
     CHECK(krun_vmm_builder_ram_mib(builder, memory, &err));
+    krun_vmm_builder_nested_virt(builder, nested_virt);
     krun_vmm_builder_payload(builder, payload);
     krun_vmm_builder_devices(builder, devices);
     KrunVmm vmm = CHECK(krun_vmm_builder_build(builder, &err));

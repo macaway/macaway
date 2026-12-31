@@ -19,7 +19,7 @@ SSH = ["ssh", "-o", "ProxyCommand=nc -U vsock-ssh.sock", "-o", "StrictHostKeyChe
 
 
 def read_config(path):
-    config = {"disk": None, "cpus": 4, "memory_mib": 4096, "usb": []}
+    config = {"disk": None, "cpus": 4, "memory_mib": 4096, "nested_virt": False, "usb": []}
     with open(path) as f:
         given = json.load(f)
     unknown = given.keys() - config.keys()
@@ -115,7 +115,7 @@ def run(config):
             sys.exit("no root for the USB devices")
     try:
         vm = start(f"{BIN}/vm", "--no-terminal", "--cpus", str(config["cpus"]), "--memory", str(config["memory_mib"]),
-                   config["disk"])
+                   *["--nested-virt"] * config["nested_virt"], config["disk"])
         wulkan = None
         ready = stopping = poweroff = False
         clock = time.time() - time.monotonic()
