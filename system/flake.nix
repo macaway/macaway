@@ -1,10 +1,10 @@
-# The system in the VM. On its disk, this directory is /etc/nixos, with a copy
-# of the macaway flake in /etc/nixos/macaway. The flake in the parent directory
-# calls these outputs with itself as `macaway` to build the disk.
+# The system in the VM. On its disk, this directory is /etc/nixos. The flake in
+# the parent directory calls these outputs with itself as `macaway` to build the
+# disk, and adds a flake.lock with the same version of itself (nixos.nix).
 {
   description = "The NixOS system in the macaway VM";
 
-  inputs.macaway.url = "path:./macaway";
+  inputs.macaway.url = "github:macaway/macaway";
 
   outputs =
     { macaway, ... }:

@@ -117,15 +117,24 @@ This repository has two flakes:
 
 The patches of this project are in `patches/`, named after the program that they change. The changes to Mesa are commits in [our fork](https://github.com/macaway/mesa). `patches/weaselway/` has the copies from weaselway.
 
-The image has `system/` as `/etc/nixos`, with a copy of the macaway flake in `/etc/nixos/macaway`. To change the system, edit `/etc/nixos/configuration.nix` in the VM and rebuild:
+The image has `system/` as `/etc/nixos`. That flake takes the macaway flake from GitHub, and its `flake.lock` has the version that built the image. To change the system, edit `/etc/nixos/configuration.nix` in the VM and rebuild:
 
 ```sh
 nixos-rebuild switch --flake /etc/nixos
 ```
 
-Without changes, this builds and downloads nothing. To update nixpkgs, run `nix flake update macaway/nixpkgs` in `/etc/nixos` first. If you replace `/etc/nixos/macaway` with a newer copy, run `nix flake update` to use the versions in its `flake.lock`.
+Without changes, this builds and downloads nothing. To get the newest version of this repository, with the nixpkgs that it was tested with, run `nix flake update` in `/etc/nixos` first. To update only nixpkgs, run `nix flake update macaway/nixpkgs`.
 
-Changes in the VM and changes on the host are separate: an existing `nixos.img` does not pick up edits to `system/` on the host. In the VM, `/etc/nixos/macaway/system` is only part of the copy, and edits there have no effect.
+To try changes to this repository, copy it into the VM and rebuild with it:
+
+```sh
+git archive HEAD | ./vm-shell 'mkdir -p /root/macaway && tar -x -C /root/macaway'
+./vm-shell nixos-rebuild switch --flake /etc/nixos --override-input macaway path:/root/macaway
+```
+
+If your disk still has `/etc/nixos/macaway`, change the input in `/etc/nixos/flake.nix` to `github:macaway/macaway`, run `nix flake update`, and delete the directory.
+
+Changes in the VM and changes on the host are separate: an existing `nixos.img` does not pick up edits to `system/` on the host.
 
 The kernel is part of the system on the disk, so a rebuild updates it together with its modules, and the VM uses it from the next start. It comes from the macaway flake (see below), so the NixOS `boot.kernel*` options have no effect. `vm` reads it from the current system profile on the disk with `debugfs`, after `e2fsck` has replayed the filesystem's journal. The VM runs `/init` on the disk as PID 1, which is a link to the same profile.
 

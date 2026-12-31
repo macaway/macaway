@@ -317,6 +317,10 @@
         install -m 755 ${./bootstrap-init.sh} root/init
         # Only the name: the VM downloads git, for the inputs that are git repositories.
         echo ${builtins.unsafeDiscardStringContext pkgs.gitMinimal} > root/etc/git-path
+        # The share has only the files, and the disk's flake.lock needs the revision.
+        echo 'path:/repo?lastModified=${toString self.lastModified}${
+          nixpkgs.lib.optionalString (self ? rev) "&rev=${self.rev}"
+        }' > root/etc/repo-flake
         tar -c --owner=0 --group=0 --numeric-owner -C root -f $out .
       '';
       # Builds nixos.img on a Mac.

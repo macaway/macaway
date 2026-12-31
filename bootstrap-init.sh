@@ -40,7 +40,7 @@ build-users-group = nixbld'
     git=$(cat /etc/git-path)
     nix build --no-link "$git"
     export PATH=$PATH:$git/bin
-    nix build -L -o /root/nixos.img path:/repo#packages.aarch64-linux.nixos-disk
+    nix build -L -o /root/nixos.img "$(cat /etc/repo-flake)#packages.aarch64-linux.nixos-disk"
     echo "copying the image"
     cp -L /root/nixos.img /out/
     touch /out/done

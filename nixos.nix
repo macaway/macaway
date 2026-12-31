@@ -32,7 +32,7 @@ in
     type = lib.types.path;
     description = ''
       Directory with the system's flake, for /etc/nixos on the disk image. The
-      image also gets a copy of the macaway flake in /etc/nixos/macaway.
+      image also gets a flake.lock, which has the macaway flake that built it.
     '';
   };
 
@@ -150,7 +150,41 @@ in
     system.build.disk =
       let
         inherit (config.system.build) toplevel;
-        closure = pkgs.closureInfo { rootPaths = [ toplevel ]; };
+        # With the source of this flake, so that the first rebuild needs no network.
+        closure = pkgs.closureInfo {
+          rootPaths = [
+            toplevel
+            self.outPath
+          ];
+        };
+        lock = lib.importJSON ./flake.lock;
+        github = {
+          type = "github";
+          owner = "macaway";
+          repo = "macaway";
+        };
+        systemLock = lock // {
+          nodes = lock.nodes // {
+            root.inputs.macaway = "macaway";
+            macaway = {
+              inherit (lock.nodes.root) inputs;
+              original = github;
+              locked = {
+                inherit (self) lastModified narHash;
+              }
+              # Uncommitted changes are only in the image's store.
+              // (
+                if self ? rev then
+                  github // { inherit (self) rev; }
+                else
+                  {
+                    type = "path";
+                    path = self.outPath;
+                  }
+              );
+            };
+          };
+        };
       in
       pkgs.runCommand "nixos.img"
         {
@@ -169,8 +203,8 @@ in
           ln -s /nix/var/nix/profiles/system/init root/init
           cp -r ${config.macaway.configPath} root/etc/nixos
           chmod -R u+w root/etc/nixos
-          cp -rT ${self} root/etc/nixos/macaway
-          chmod -R u+w root/etc/nixos/macaway
+          cp ${(pkgs.formats.json { }).generate "flake.lock" systemLock} root/etc/nixos/flake.lock
+          chmod u+w root/etc/nixos/flake.lock
           touch root/etc/NIXOS
 
           # Some room for the ext4 metadata and journal, and for the first boot.
