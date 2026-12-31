@@ -83,6 +83,8 @@ in
           # Mesa's own choice for a virtio_gpu device is virgl.
           MESA_LOADER_DRIVER_OVERRIDE = "zink";
           GALLIUM_DRIVER = "zink";
+          # GTK 4 draws with Vulkan, not with OpenGL on zink.
+          GSK_RENDERER = "vulkan";
           ZINK_DEBUG = "flushsync";
           LIBVA_DRIVER_NAME = "none";
           # Venus reports a failed allocation only with this. Otherwise it
