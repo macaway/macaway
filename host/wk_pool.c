@@ -16,6 +16,7 @@ static uint8_t *pool;
 static struct range *free_ranges;
 /* The pool file starts zeroed, so memory above this offset needs no memset. */
 static uint64_t high_water;
+static uint64_t used;
 
 void
 wk_pool_init(void *base, uint64_t size)
@@ -70,6 +71,7 @@ wk_pool_alloc(uint64_t size)
       *link = r->next;
       free(r);
    }
+   used += size;
    const uint64_t dirty_end = high_water;
    if (offset + size > high_water)
       high_water = offset + size;
@@ -119,6 +121,7 @@ wk_block_unref(struct wk_block *block)
          free_ranges = r;
       prev = r;
    }
+   used -= block->size;
    if (next && prev->offset + prev->size == next->offset) {
       prev->size += next->size;
       prev->next = next->next;
@@ -127,6 +130,15 @@ wk_block_unref(struct wk_block *block)
 out:
    pthread_mutex_unlock(&lock);
    free(block);
+}
+
+void
+wk_pool_usage(uint64_t *used_out, uint64_t *high_water_out)
+{
+   pthread_mutex_lock(&lock);
+   *used_out = used;
+   *high_water_out = high_water;
+   pthread_mutex_unlock(&lock);
 }
 
 #ifdef WK_POOL_TEST
@@ -154,8 +166,13 @@ main(void)
          }
       }
    }
+   uint64_t sum = 0;
+   for (int k = 0; k < N; k++)
+      sum += b[k] ? b[k]->size : 0;
+   assert(sum && used == sum);
    for (int k = 0; k < N; k++)
       wk_block_unref(b[k]);
+   assert(!used);
    assert(free_ranges && !free_ranges->next && free_ranges->size == SIZE);
    assert(!wk_pool_alloc(SIZE + 1));
    puts("pool test ok");

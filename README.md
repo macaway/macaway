@@ -266,7 +266,7 @@ The host is virglrenderer's Venus renderer (the part of QEMU's virtio-gpu that r
 
 The image builds `wulkan.ko` and the daemon `wulkand` for the flake's kernel, from [our fork](https://github.com/macaway/wulkand), which runs in this VM instead of WSL. On boot, the `wulkand` service loads the module and waits for a host on vsock port 6432. Once one connects, `/dev/dri/renderD128` and a virtual display (`card0`) appear. With libkrun's kernel the service is skipped.
 
-`vm` provides the two things wulkand needs: port 6432 as the socket `vsock-wulkan.sock`, and with `VM_POOL` set, a directory shared with the guest as memory that both sides map (the "pool", a virtiofs DAX window). The pool is at most 4 GiB (`macaway.wulkan.poolSize`), shared by all guest programs. It uses the Mac's memory only for the parts that were used once.
+`vm` provides the two things wulkand needs: port 6432 as the socket `vsock-wulkan.sock`, and with `VM_POOL` set, a directory shared with the guest as memory that both sides map (the "pool", a virtiofs DAX window). The pool is at most 4 GiB (`macaway.wulkan.poolSize`), shared by all guest programs. It uses the Mac's memory only for the parts that were used once. Every 10 seconds, `wulkan-host` logs how much of the pool is in use, and how much was ever used.
 
 On a Mac, the pool is not a file on the disk (macOS can still swap it out, like all memory): `wulkan-host` creates it as shared memory, and libkrun maps this memory in place of the file in `VM_POOL`, which stays empty (`libkrun-macos-shared-memory.patch`). On Linux, use a directory on a tmpfs, for example `VM_POOL=/dev/shm/pool`.
 

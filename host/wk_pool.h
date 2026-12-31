@@ -20,4 +20,7 @@ struct wk_block *wk_pool_alloc(uint64_t size);
 struct wk_block *wk_block_ref(struct wk_block *block);
 void wk_block_unref(struct wk_block *block); /* NULL is fine */
 
+/* The bytes in use, and the end of the highest block so far: memory above it was never used. */
+void wk_pool_usage(uint64_t *used, uint64_t *high_water);
+
 #endif

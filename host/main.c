@@ -429,6 +429,19 @@ map_pool(const char *dir, const char *name, uint64_t size)
    return base;
 }
 
+static void *
+log_pool_usage(UNUSED void *arg)
+{
+   for (;;) {
+      sleep(10);
+      uint64_t used, high_water;
+      wk_pool_usage(&used, &high_water);
+      fprintf(stderr, "wulkan-host: pool: %llu MiB in use, %llu MiB ever used\n",
+              (unsigned long long)used >> 20, (unsigned long long)high_water >> 20);
+   }
+   return NULL;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -469,6 +482,9 @@ main(int argc, char **argv)
    send_msg((struct wk_msg){ .type = WK_CAPSET, .len = sizeof(capset) }, &capset);
    fprintf(stderr, "wulkan-host: connected, pool of %llu MiB\n",
            (unsigned long long)hello.pool_size >> 20);
+   pthread_t thread;
+   if (!pthread_create(&thread, NULL, log_pool_usage, NULL))
+      pthread_detach(thread);
 
    while (recv_all(&msg, sizeof(msg))) {
       struct work *work = malloc(sizeof(*work) + msg.len);
