@@ -76,6 +76,8 @@ Without `VM_KERNEL`, the VM boots libkrun's kernel. `VM_POOL` is the memory for 
 
 The virtual CPUs, `wulkan-host` and `viewer` run at a higher priority than the Mac's other programs, so that a busy Mac does not slow the desktop down (`libkrun-macos-qos.patch` for the virtual CPUs). Leave one of the Mac's cores to macOS: with a virtual CPU for each core, the desktop stutters while all of them are busy. On an M1 Pro with 10 cores, 9 virtual CPUs have 98% of the throughput of 10.
 
+libkrun handles up to 16 disk requests at the same time (`libkrun-parallel-disk-requests.patch`), through the Mac's file cache. Direct I/O is off, because a macOS bug makes it corrupt guest memory ([UTM issue 4840](https://github.com/utmapp/UTM/issues/4840)).
+
 `nix develop .#kernel` and `make test` are Linux-only so far.
 
 ### macaway
