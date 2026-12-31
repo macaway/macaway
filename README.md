@@ -115,7 +115,7 @@ This repository has two flakes:
 - The macaway flake in the root has the programs for the host, the kernel, and the NixOS module `nixosModules.default` (`nixos.nix`), which has what every guest needs: the disk, vsock, USB, and wulkan with the macaway session (`macaway/`).
 - The system flake in `system/` imports that module. `system/configuration.nix` has the rest: GNOME, programs, and users.
 
-The patches of this project are in `patches/`, named after the program that they change. `patches/weaselway/` has the copies from weaselway.
+The patches of this project are in `patches/`, named after the program that they change. The changes to Mesa are commits in [our fork](https://github.com/macaway/mesa). `patches/weaselway/` has the copies from weaselway.
 
 The image has `system/` as `/etc/nixos`, with a copy of the macaway flake in `/etc/nixos/macaway`. To change the system, edit `/etc/nixos/configuration.nix` in the VM and rebuild:
 
@@ -169,7 +169,7 @@ VM_POOL=pool make run                                 # host terminal 1
 wulkan-host pool                                      # host terminal 2, also in `nix develop`
 ```
 
-The driver there is KosmicKrisp (Mesa's Vulkan driver on Metal), so the guest renders on the Mac's GPU. The flake builds it from Mesa's main branch with nine patches. `mesa-kosmickrisp-transform-feedback.patch` is an open merge request that raises the guest's OpenGL from 2.1 to 3.3. `mesa-kosmickrisp-rgb32-texel-buffers.patch` raises it to 4.6: it adds buffer textures with three 32-bit components, which Metal does not have before the M6. `mesa-kosmickrisp-shared-images.patch` turns off Metal's texture compression for images that two programs share, because each program can choose a different compressed layout. `mesa-kosmickrisp-texture-import.patch` lets `wulkan-host` place an image on memory that the viewer can open. `mesa-kosmickrisp-deep-3d-images.patch` fixes an abort with 3D textures that have mipmaps and are deeper than they are wide. `mesa-kosmickrisp-integer-targets.patch` fixes copies between image formats that gave zeros, and an abort with integer multisample images. `mesa-kosmickrisp-restore-push-descriptors.patch` fixes draws that used wrong shader inputs after the driver had copied or cleared an image. `mesa-kosmickrisp-out-of-memory.patch` fixes a crash and a wrong check when the GPU's memory is full. `mesa-kosmickrisp-wrapping-integers.patch` makes integers in shaders wrap around on overflow. Without it, Blender's OpenGL backend drew lit objects far too bright and in wrong colours.
+The driver there is KosmicKrisp (Mesa's Vulkan driver on Metal), so the guest renders on the Mac's GPU. The flake builds it from the branch `main` of [our Mesa fork](https://github.com/macaway/mesa), which is Mesa's main branch with our changes. One of them is an [open merge request](https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/44928) for transform feedback that raises the guest's OpenGL from 2.1 to 3.3. Another one adds buffer textures with three 32-bit components, which Metal does not have before the M6, and raises it to 4.6. The others fix aborts and wrong pictures. Their commit messages explain them.
 
 On Linux:
 
@@ -218,17 +218,11 @@ The pictures reach the Mac's screen without a copy:
 
 macOS lets every program of the Mac open these IOSurfaces by their number, so other local programs could read the guest's screen.
 
-`macaway/` has the session: a NixOS module, an overlay, and a start script, based on those of [weaselway](https://github.com/weaselway/weaselway). `patches/weaselway/` has weaselway's patches to Mesa and to the compositors (mutter, KWin, Hyprland). The patches are for the versions in the locked nixpkgs. If an update of nixpkgs breaks them, copy the matching ones from weaselway's `patches/`. `system/configuration.nix` has the settings of this VM.
+`macaway/` has the session: a NixOS module, an overlay, and a start script, based on those of [weaselway](https://github.com/weaselway/weaselway). `patches/weaselway/` has weaselway's patches to the compositors (mutter, KWin, Hyprland). The patches are for the versions in the locked nixpkgs. If an update of nixpkgs breaks them, copy the matching ones from weaselway's `patches/`. `system/configuration.nix` has the settings of this VM.
 
 - The shell and OpenGL programs use zink (Mesa's OpenGL on Vulkan) on Venus. GTK programs use Venus directly.
 - Programs pass their windows to the shell, and the shell its frames to the display, as dma-bufs (handles to GPU memory). The pictures stay in GPU memory.
-- `mesa-zink-modifier-features.patch` makes zink use the features of an image's own memory layout. Without it, zink treats shared images as not renderable, because KosmicKrisp cannot render to linear ones.
-- `mesa-zink-map-write-keep-contents.patch` keeps the rest of a buffer when a program maps it only to write a part of it.
-- `mesa-zink-persistent-map-memory.patch` puts buffers that stay mapped into memory that the CPU can map. Without it, the GPU does not see what the program writes.
-- `mesa-zink-ordered-copy-barrier.patch` makes draws wait for copies into the buffers they read, also for copies from images.
-- `mesa-zink-clear-all-attachments.patch` keeps clears of a framebuffer in order when one of its images is already in use. Without it, Blender's Material Preview has coloured light.
-- `mesa-st-compressed-layers.patch` fixes compressed array textures that got the last layer's picture in every layer.
-- `mesa-tc-failed-buffer-map.patch` gives a program an error instead of a crash when the pool is full.
+- The VM's Mesa is the branch `mesa-26.3.3-macaway` of [our Mesa fork](https://github.com/macaway/mesa): the release that nixpkgs has, with fixes for zink and Venus. The commit messages explain them. The fork's [MACAWAY.md](https://github.com/macaway/mesa/blob/main/MACAWAY.md) describes how to change it, and how to follow new releases of Mesa.
 - `mutter-background-monitors-changed.patch` redraws the workspace backgrounds in the overview when the window size changes.
 
 To change the session, set `macaway.session` in `/etc/nixos/configuration.nix`, or start another one by hand as the user `user`:

@@ -36,18 +36,15 @@ in
       vulkanDrivers = [ "virtio" ];
     }).overrideAttrs
       (old: {
-        patches =
-          old.patches
-          ++ lib.filesystem.listFilesRecursive ../patches/weaselway/mesa
-          ++ [
-            ../patches/mesa-zink-modifier-features.patch
-            ../patches/mesa-zink-map-write-keep-contents.patch
-            ../patches/mesa-zink-persistent-map-memory.patch
-            ../patches/mesa-zink-ordered-copy-barrier.patch
-            ../patches/mesa-zink-clear-all-attachments.patch
-            ../patches/mesa-st-compressed-layers.patch
-            ../patches/mesa-tc-failed-buffer-map.patch
-          ];
+        # The branch mesa-26.3.3-macaway of our fork: the release that nixpkgs has
+        # and our changes.
+        version = "26.3.3";
+        src = final.fetchFromGitHub {
+          owner = "macaway";
+          repo = "mesa";
+          rev = "0d3d44b3ab2263c65118d26aaf6ff9757da6f516";
+          hash = "sha256-he0yTxTgxmxnWFfNS/T0EQwohNeEvn68k7Xiv2u9b94=";
+        };
         # For drivers that are not built.
         mesonFlags = old.mesonFlags ++ [
           (lib.mesonEnable "gallium-va" false)

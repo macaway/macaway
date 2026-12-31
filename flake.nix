@@ -212,25 +212,15 @@
         }).overrideAttrs
           (old: {
             version = "27.0.0-devel-2026-12-22";
-            src = darwin.fetchFromGitLab {
-              domain = "gitlab.freedesktop.org";
-              owner = "mesa";
+            # The branch main of our fork: Mesa's main and our changes.
+            src = darwin.fetchFromGitHub {
+              owner = "macaway";
               repo = "mesa";
-              rev = "dda9bd997e49480f1cf7bbce4354b5796943f68e";
-              hash = "sha256-XyWNJG1Fi78BdCRualb4K1jL+G6W3AuRqV+0sTAbUmQ=";
+              rev = "90f7268a3d1e39d167b33312e5a580d5a2b875cb";
+              hash = "sha256-TDj2Z1bztqHNUt93rqPRKA3guzXoIQCsfaGWT45B0go=";
             };
-            patches = [
-              ./patches/mesa-kosmickrisp-transform-feedback.patch
-              # Includes nixpkgs' patch for the clang-libdir option.
-              ./patches/mesa-kosmickrisp-shared-images.patch
-              ./patches/mesa-kosmickrisp-texture-import.patch
-              ./patches/mesa-kosmickrisp-rgb32-texel-buffers.patch
-              ./patches/mesa-kosmickrisp-deep-3d-images.patch
-              ./patches/mesa-kosmickrisp-integer-targets.patch
-              ./patches/mesa-kosmickrisp-restore-push-descriptors.patch
-              ./patches/mesa-kosmickrisp-out-of-memory.patch
-              ./patches/mesa-kosmickrisp-wrapping-integers.patch
-            ];
+            # The fork has nixpkgs' patch for the clang-libdir option.
+            patches = [ ];
             mesonFlags = old.mesonFlags ++ [
               "-Dopengl=false"
               "-Dglx=disabled"
