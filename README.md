@@ -72,7 +72,7 @@ They need no `nix develop`, and work with the VM in the current directory. After
 VM_KERNEL=Image VM_POOL=pool make run
 ```
 
-Without `VM_KERNEL`, the VM boots libkrun's kernel. `VM_POOL` is the memory for wulkan, see below. It needs `libkrun-macos-dax.patch`, which the flake applies: without it, the guest hangs when it first uses that memory.
+Without `VM_KERNEL`, the VM boots libkrun's kernel. `VM_POOL` is the memory for wulkan, see below. It needs `libkrun-macos-dax.patch`, which the flake applies: libkrun 2.0.0 cannot map that memory into the guest on macOS without it.
 
 The virtual CPUs, `wulkan-host` and `viewer` run at a higher priority than the Mac's other programs, so that a busy Mac does not slow the desktop down (`libkrun-macos-qos.patch` for the virtual CPUs). Leave one of the Mac's cores to macOS: with a virtual CPU for each core, the desktop stutters while all of them are busy. On an M1 Pro with 10 cores, 9 virtual CPUs have 98% of the throughput of 10.
 
@@ -122,8 +122,6 @@ Changes in the VM and changes on the host are separate: an existing `nixos.img` 
 
 The host provides the kernel (see below), so the NixOS `boot.kernel*` options have no effect. The VM runs `/init` on the disk as PID 1, which is a link to the current system profile.
 
-About 40 seconds after boot, libkrun's kernel logs `irq 19: nobody cared` and `Disabling IRQ #19`. libkrun's clock emulation raises a spurious interrupt when the guest sets the clock. Only the clock's alarm interrupt is lost.
-
 The image contains Mesa and sway. There is no virtual GPU, so sway needs its software renderer:
 
 ```sh
@@ -151,8 +149,6 @@ rmmod hello
 You can rebuild on the host while the VM runs, then `rmmod` and `insmod` again.
 
 The shell sets `VM_KERNEL` (the kernel `Image` that `vm` boots), `VM_SHARE` (the directory `vm` shares with the guest), and `KDIR` (the kernel build directory for modules). To change kernel options, edit `kernel.config` and enter the shell again.
-
-With this kernel, libkrun logs `unexpected dgram pkt: 3` when the guest connects to the host over vsock. libkrun sends an extra datagram that only its own patched kernel accepts. The connection works.
 
 ## wulkan
 

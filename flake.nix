@@ -35,11 +35,62 @@
     let
       system = "aarch64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
-      # nixpkgs builds libkrun without virtio-blk and virtio-net.
-      libkrun = pkgs.libkrun.override {
-        withBlk = true;
-        withNet = true;
-      };
+      # The kernel that libkrun boots without VM_KERNEL: the release's generated C
+      # file, which contains the kernel. nixpkgs has an older version.
+      libkrunfw =
+        pkgs:
+        pkgs.stdenv.mkDerivation {
+          pname = "libkrunfw";
+          version = "6.1.1";
+          src = pkgs.fetchurl {
+            url = "https://github.com/libkrun/libkrunfw/releases/download/v6.1.1/libkrunfw-prebuilt-aarch64.tgz";
+            hash = "sha256-X8ufHJ+YhkTPdeXg9jEkURm4Qvtg7uOyN4dCprxiDos=";
+          };
+          buildPhase = "$CC -fPIC -shared -DABI_VERSION=6 -o libkrunfw${pkgs.stdenv.hostPlatform.extensions.sharedLibrary} kernel.c";
+          installPhase = "install -Dt $out/lib libkrunfw.*";
+        };
+      # nixpkgs has an older version, and only the EFI variant for macOS.
+      libkrun =
+        pkgs:
+        pkgs.rustPlatform.buildRustPackage {
+          pname = "libkrun";
+          version = "2.0.0";
+          src = pkgs.fetchFromGitHub {
+            owner = "libkrun";
+            repo = "libkrun";
+            tag = "v2.0.0";
+            hash = "sha256-FRimfe5jmcxnawFmyelEmt7CYiCvuEkj/vyrFiGjwbs=";
+          };
+          cargoHash = "sha256-YY0+z9Tzipm4z8xO+Ja5r8/44m0psMlghvd8DioAIb0=";
+          patches = [
+            ./patches/libkrun-macos-dax.patch
+            ./patches/libkrun-macos-qos.patch
+            ./patches/libkrun-macos-shared-memory.patch
+            ./patches/libkrun-parallel-disk-requests.patch
+          ];
+          postPatch = ''
+            # libkrun loads libkrunfw by name at run time.
+            substituteInPlace src/libkrun/src/api/payload.rs \
+              --replace-fail '"libkrunfw.so.6"' '"${libkrunfw pkgs}/lib/libkrunfw.so"' \
+              --replace-fail '"libkrunfw.6.dylib"' '"${libkrunfw pkgs}/lib/libkrunfw.dylib"'
+            # imago blocks all other disk requests during an fsync, which only needs the file open.
+            substituteInPlace $cargoDepsCopy/source-registry-0/imago-*/src/file.rs --replace-fail \
+              'libc::fsync(self.file.write()' 'libc::fsync(self.file.read()'
+          '';
+          nativeBuildInputs = nixpkgs.lib.optional pkgs.stdenv.hostPlatform.isDarwin pkgs.fixDarwinDylibNames;
+          # Without libkrun's init, as the kernel starts NixOS itself.
+          cargoBuildFlags = [
+            "--package=libkrun"
+            "--features=blk,net,ffi"
+          ];
+          doCheck = false;
+          postInstall = ''
+            make libkrun.pc PREFIX=$out LIBDIR_Linux=lib
+            install -Dt $out/lib/pkgconfig libkrun.pc
+            install -Dt $out/include include/libkrun.h
+          ''
+          + nixpkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux "ln -s libkrun.so $out/lib/libkrun.so.2";
+        };
       # The system that the image contains, which is a flake of its own.
       system-flake = (import ./system/flake.nix).outputs { macaway = self; };
       nixos = system-flake.nixosConfigurations.macaway;
@@ -129,10 +180,9 @@
           ]
           ++ nixpkgs.lib.optional pkgs.stdenv.hostPlatform.isDarwin pkgs.darwin.sigtool;
           buildInputs = [
-            args.libkrun
+            (libkrun pkgs)
             pkgs.libusb1
           ];
-          env.NIX_LDFLAGS = args.ldflags or "";
           buildFlags = [
             "vm"
             "vm-usb"
@@ -148,45 +198,6 @@
 
       # macOS host: runs the guest image, which needs Linux (or a Linux builder) to build.
       darwin = nixpkgs.legacyPackages.aarch64-darwin;
-      # The guest kernel that libkrun loads. nixpkgs builds it only on Linux, so
-      # compile the release's generated C file, which contains the kernel.
-      darwin-libkrunfw = darwin.stdenv.mkDerivation {
-        pname = "libkrunfw";
-        version = "5.5.0";
-        src = darwin.fetchurl {
-          url = "https://github.com/libkrun/libkrunfw/releases/download/v5.5.0/libkrunfw-prebuilt-aarch64.tgz";
-          hash = "sha256-W/rm7+5j298EqPrCpp13LZ+QCvL1TEQptKzf1thrmXk=";
-        };
-        buildPhase = ''
-          $CC -fPIC -shared -DABI_VERSION=5 -install_name $out/lib/libkrunfw.5.dylib \
-            -o libkrunfw.5.dylib kernel.c
-        '';
-        installPhase = "install -D libkrunfw.5.dylib $out/lib/libkrunfw.5.dylib";
-      };
-      # nixpkgs only has the EFI variant for macOS, which boots through firmware.
-      # Build the normal one, as on Linux, from the same source.
-      darwin-libkrun = (darwin.libkrun-efi.override { withGpu = false; }).overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [
-          ./patches/libkrun-macos-dax.patch
-          ./patches/libkrun-macos-qos.patch
-          ./patches/libkrun-macos-shared-memory.patch
-          ./patches/libkrun-parallel-disk-requests.patch
-        ];
-        makeFlags = [
-          "PREFIX=${placeholder "out"}"
-          "BLK=1"
-          "NET=1"
-        ];
-        # Without EFI, the Makefile moves libkrun.dylib onto itself and fails.
-        postPatch = old.postPatch + ''
-          sed -i '/mv target\/release\/libkrun.dylib/d' Makefile
-          # imago blocks all other disk requests during an fsync, which only needs the file open.
-          substituteInPlace $cargoDepsCopy/source-registry-0/imago-*/src/file.rs --replace-fail \
-            'libc::fsync(self.file.write()' 'libc::fsync(self.file.read()'
-        '';
-        postInstall = "";
-      });
-
       # KosmicKrisp, Mesa's Vulkan driver on Metal, for wulkan-host. From Mesa's
       # main branch, because 26.3 has no geometry shaders, and with them zink
       # offers OpenGL 4.6 instead of 2.1.
@@ -235,8 +246,6 @@
             --set-default MESA_KK_EXPERIMENTAL custom_border
         '';
       };
-      # libkrun loads libkrunfw by name at run time.
-      darwin-ldflags = "-rpath ${darwin-libkrunfw}/lib";
 
       # SDL can only turn off the system's shortcuts (Command+Tab, Mission Control)
       # with a private function, which this define allows.
@@ -316,7 +325,7 @@
           pkgs.netcat # nc for vm-shell, which macOS has
         ];
         buildInputs = [
-          libkrun
+          (libkrun pkgs)
           pkgs.libusb1
         ];
       };
@@ -342,7 +351,6 @@
           paths = [
             (wulkan-host pkgs)
             (vm-tools pkgs {
-              inherit libkrun;
               path = [
                 pkgs.passt
                 pkgs.netcat
@@ -362,8 +370,6 @@
             viewer
             darwin-wulkan-host
             (vm-tools darwin {
-              libkrun = darwin-libkrun;
-              ldflags = darwin-ldflags;
               path = [ darwin.gvproxy ];
             })
           ];
@@ -380,10 +386,9 @@
           viewer
         ];
         buildInputs = [
-          darwin-libkrun
+          (libkrun darwin)
           darwin.libusb1
         ];
-        NIX_LDFLAGS = darwin-ldflags;
       };
 
       devShells.${system} = {

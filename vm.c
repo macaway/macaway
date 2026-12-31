@@ -18,10 +18,13 @@
 #include <mach/mach.h>
 #endif
 
-// For VM_KERNEL: libkrun's default command line, without `nomodule`.
-#define KERNEL_CMDLINE \
-    "reboot=k panic=-1 panic_print=0 console=hvc0 rootfstype=virtiofs rw quiet no-kvmapf " \
-    "init=/init.krun"
+// Replaces libkrun's default command line for VM_KERNEL, as that has `nomodule`.
+#define KERNEL_CMDLINE "panic=-1 console=hvc0 rw quiet"
+// NixOS's /init runs as PID 1. The kernel passes TERM on to it.
+#define ROOT_CMDLINE "root=/dev/vda rootfstype=ext4 rootwait init=/init TERM=%s"
+
+// Virtio's feature bits for checksums, TCP and UDP offloads.
+#define NET_FEATURES (1 << 0 | 1 << 1 | 1 << 7 | 1 << 10 | 1 << 11 | 1 << 14)
 
 // The guest connects to CID 2 on this port and reaches a host listener on the socket.
 #define VSOCK_TO_HOST_PORT 1024
@@ -49,13 +52,23 @@ static void die(const char *what) {
     exit(1);
 }
 
-static void check(int32_t ret, const char *what) {
-    if (ret < 0) {
-        fprintf(stderr, "vm: %s: %s\n", what, strerror(-ret));
-        exit(1);
-    }
+static KrunError err;
+
+static bool print(void *data, KrunStr s) {
+    (void)data;
+    return fwrite(s.data, 1, s.len, stderr) == s.len;
 }
-#define CHECK(call) check((call), #call)
+
+static void check(const char *what) {
+    if (!err) return;
+    static const KrunPushStrVtable vtable = KRUN_VTABLE(KrunPushStrVtable, .drop = NULL, .push = print);
+    KrunVtableHandle out = KRUN_TEMP_OBJ(KRUN_PUSH_STR_TYPE_TAG, &vtable, NULL);
+    fprintf(stderr, "vm: %s: ", what);
+    krun_error_message(err, &out);
+    fputc('\n', stderr);
+    exit(1);
+}
+#define CHECK(call) (call); check(#call)
 
 #ifdef __APPLE__
 // Starts gvproxy (user mode networking, as passt is Linux-only) and writes the
@@ -164,64 +177,91 @@ int main(int argc, char **argv) {
     task_policy_set(mach_task_self(), TASK_CATEGORY_POLICY, (task_policy_t)&role, TASK_CATEGORY_POLICY_COUNT);
 #endif
 
-    CHECK(krun_set_log_level(KRUN_LOG_LEVEL_ERROR));
-    int ctx = krun_create_ctx();
-    CHECK(ctx);
-    CHECK(krun_set_vm_config(ctx, cpus, memory));
-    if (!terminal) CHECK(krun_set_console_output(ctx, "/dev/null"));
+    CHECK(krun_init_log(-1, KRUN_LOG_LEVEL_ERROR, KRUN_LOG_STYLE_AUTO, 0, &err));
+    KrunMmioDeviceManager devices = krun_mmio_device_manager_new();
 
-    // Optional: boot this kernel Image instead of libkrunfw's.
-    const char *kernel = getenv("VM_KERNEL");
-    if (kernel) CHECK(krun_set_kernel(ctx, kernel, KRUN_KERNEL_FORMAT_RAW, NULL, KERNEL_CMDLINE));
+    KrunConsoleBuilder consoles = krun_console_device_builder();
+    if (terminal) {
+        CHECK(krun_console_builder_add_default_console(consoles, 0, 1, 2, &err));
+    } else {
+        int null = open("/dev/null", O_WRONLY | O_CLOEXEC);
+        if (null < 0) die("/dev/null");
+        CHECK(krun_console_builder_add_inout_port(consoles, KRUN_STR(""), -1, null, &(KrunTermSize){0}, &err));
+    }
+    KrunConsoleDevice console = CHECK(krun_console_builder_build(consoles, &err));
+    krun_mmio_device_manager_add(devices, console);
+
+    KrunRngDevice rng = CHECK(krun_rng_device_new(&err));
+    krun_mmio_device_manager_add(devices, rng);
+
     // Optional: share this directory with the guest, read-only, as virtiofs "share".
     const char *share = getenv("VM_SHARE");
-    if (share) CHECK(krun_add_virtiofs3(ctx, "share", share, 0, true));
+    if (share) {
+        KrunFsDevice fs = CHECK(krun_fs_device_new_read_only(KRUN_STR("share"), KRUN_PATH(share), &err));
+        krun_mmio_device_manager_add(devices, fs);
+    }
     // Optional: memory that wulkand shares with its host, as files in this directory.
     const char *pool = getenv("VM_POOL");
     if (pool) {
         if (mkdir(pool, 0700) < 0 && errno != EEXIST) die(pool);
-        CHECK(krun_add_virtiofs3(ctx, "wulkan", pool, POOL_WINDOW_SIZE, false));
+        KrunFsDevice fs = CHECK(krun_fs_device_new(KRUN_STR("wulkan"), KRUN_PATH(pool), &err));
+        krun_fs_device_set_dax_window_size(fs, POOL_WINDOW_SIZE);
+        krun_mmio_device_manager_add(devices, fs);
     }
 
-    // Do not use krun_add_disk3 with direct_io on macOS: a direct read from a hole in the image can
-    // zero other memory of the guest (github.com/utmapp/UTM/issues/4840, seen on macOS 27.2.1).
-    CHECK(krun_add_disk(ctx, "root", disk, false));
-    CHECK(krun_set_root_disk_remount(ctx, "/dev/vda", "ext4", NULL));
+    // Do not turn on direct I/O on macOS: a direct read from a hole in the image can zero other
+    // memory of the guest (github.com/utmapp/UTM/issues/4840, seen on macOS 27.2.1).
+    KrunBlockDevice root = CHECK(krun_block_device_new(KRUN_STR("root"), KRUN_PATH(disk), KRUN_DISK_FORMAT_RAW, &err));
+    krun_mmio_device_manager_add(devices, root);
 
     // The guest configures the network itself.
     uint8_t mac[] = {0x5a, 0x94, 0xef, 0xe4, 0x0c, 0xee};
 #ifdef __APPLE__
     char net_sock[104]; // the size of sockaddr_un.sun_path
     start_gvproxy(net_sock, sizeof(net_sock));
-    CHECK(krun_add_net_unixgram(ctx, net_sock, -1, mac, COMPAT_NET_FEATURES, NET_FLAG_VFKIT));
+    KrunNetDevice net = CHECK(krun_net_device_new_unixgram_path(KRUN_STR("net0"), KRUN_PATH(net_sock), mac,
+                                                                NET_FEATURES, KRUN_NET_FLAGS_VFKIT, &err));
 #else
-    CHECK(krun_add_net_unixstream(ctx, NULL, start_passt(), mac, COMPAT_NET_FEATURES, 0));
+    KrunNetDevice net = CHECK(krun_net_device_new_unixstream_fd(KRUN_STR("net0"), start_passt(), mac,
+                                                                NET_FEATURES, 0, &err));
 #endif
+    krun_mmio_device_manager_add(devices, net);
 
     // Plain vsock, without TSI (libkrun's socket forwarding): the network is virtio-net.
-    CHECK(krun_disable_implicit_vsock(ctx));
-    CHECK(krun_add_vsock(ctx, 0));
-    CHECK(krun_add_vsock_port2(ctx, VSOCK_TO_HOST_PORT, VSOCK_TO_HOST_SOCK, false));
-    unlink(VSOCK_TO_GUEST_SOCK); // left over from the last run
-    CHECK(krun_add_vsock_port2(ctx, VSOCK_TO_GUEST_PORT, VSOCK_TO_GUEST_SOCK, true));
-    unlink(VSOCK_WULKAN_SOCK);
-    CHECK(krun_add_vsock_port2(ctx, VSOCK_WULKAN_PORT, VSOCK_WULKAN_SOCK, true));
-    unlink(VSOCK_RDP_SOCK);
-    CHECK(krun_add_vsock_port2(ctx, VSOCK_RDP_PORT, VSOCK_RDP_SOCK, true));
-    unlink(VSOCK_SSH_SOCK);
-    CHECK(krun_add_vsock_port2(ctx, VSOCK_SSH_PORT, VSOCK_SSH_SOCK, true));
-    unlink(VSOCK_USB_SOCK);
-    CHECK(krun_add_vsock_port2(ctx, VSOCK_USB_PORT, VSOCK_USB_SOCK, true));
+    KrunVsockDevice vsock = CHECK(krun_vsock_device_new(3, 0, &err));
+    krun_vsock_device_add_unix_port(vsock, VSOCK_TO_HOST_PORT, KRUN_PATH(VSOCK_TO_HOST_SOCK), false);
+    static const struct {
+        uint32_t port;
+        const char *sock;
+    } listeners[] = {
+        {VSOCK_TO_GUEST_PORT, VSOCK_TO_GUEST_SOCK}, {VSOCK_WULKAN_PORT, VSOCK_WULKAN_SOCK},
+        {VSOCK_RDP_PORT, VSOCK_RDP_SOCK},           {VSOCK_SSH_PORT, VSOCK_SSH_SOCK},
+        {VSOCK_USB_PORT, VSOCK_USB_SOCK},
+    };
+    for (size_t i = 0; i < sizeof(listeners) / sizeof(*listeners); i++) {
+        unlink(listeners[i].sock); // left over from the last run
+        krun_vsock_device_add_unix_port(vsock, listeners[i].port, KRUN_PATH(listeners[i].sock), true);
+    }
+    krun_mmio_device_manager_add(devices, vsock);
 
-    const char *host_term = getenv("TERM");
-    char term[128];
-    snprintf(term, sizeof(term), "TERM=%s", host_term ? host_term : "vt100");
-    // NixOS's /init runs as PID 1 instead of as a child of libkrun's init.
-    const char *env[] = {term, "KRUN_INIT_PID1=1", NULL};
-    const char *args[] = {NULL};
-    CHECK(krun_set_exec(ctx, "/init", args, env));
+    // Optional: boot this kernel Image instead of libkrunfw's.
+    const char *kernel = getenv("VM_KERNEL");
+    KrunPayload payload = CHECK(kernel ? krun_payload_load_external(KRUN_PATH(kernel), KRUN_KERNEL_FORMAT_RAW,
+                                                                    KRUN_PATH(NULL), KRUN_STR(KERNEL_CMDLINE), &err)
+                                       : krun_payload_load_krunfw(&err));
+    const char *term = getenv("TERM");
+    char cmdline[256];
+    snprintf(cmdline, sizeof(cmdline), ROOT_CMDLINE, term ? term : "vt100");
+    krun_payload_append_cmdline(payload, KRUN_STR(cmdline));
+
+    KrunVmmBuilder builder = krun_vmm_builder_new();
+    CHECK(krun_vmm_builder_vcpus(builder, cpus, &err));
+    CHECK(krun_vmm_builder_ram_mib(builder, memory, &err));
+    krun_vmm_builder_payload(builder, payload);
+    krun_vmm_builder_devices(builder, devices);
+    KrunVmm vmm = CHECK(krun_vmm_builder_build(builder, &err));
 
     // Only returns on error; otherwise it exits the process when the VM stops.
-    CHECK(krun_start_enter(ctx));
+    CHECK(krun_vmm_run_and_exit(vmm, &err));
     return 1;
 }

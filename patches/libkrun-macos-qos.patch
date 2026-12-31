@@ -1,9 +1,11 @@
 Runs the virtual CPUs at a higher priority on macOS, so that busy programs on the
 Mac do not slow the VM down as much. From https://github.com/libkrun/libkrun/pull/1064.
 
---- a/src/vmm/src/macos/vstate.rs
-+++ b/src/vmm/src/macos/vstate.rs
-@@ -336,6 +336,15 @@
+diff --git a/src/libkrun/src/vmm/macos/vstate.rs b/src/libkrun/src/vmm/macos/vstate.rs
+index 88079393..171765c7 100644
+--- a/src/libkrun/src/vmm/macos/vstate.rs
++++ b/src/libkrun/src/vmm/macos/vstate.rs
+@@ -458,6 +458,15 @@ impl Vcpu {
          let vcpu_thread = thread::Builder::new()
              .name(format!("fc_vcpu {}", self.cpu_index()))
              .spawn(move || {

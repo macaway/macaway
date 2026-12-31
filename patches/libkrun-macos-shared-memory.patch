@@ -5,19 +5,19 @@ tmpfs that works without root. With this, wulkan-host makes a shared memory obje
 named after the inode number of a file, and DAX maps the object instead of the file.
 
 diff --git a/src/devices/src/virtio/fs/macos/passthrough.rs b/src/devices/src/virtio/fs/macos/passthrough.rs
-index 811f783..edbb2dc 100644
+index c2c98363..e6bcad3b 100644
 --- a/src/devices/src/virtio/fs/macos/passthrough.rs
 +++ b/src/devices/src/virtio/fs/macos/passthrough.rs
-@@ -54,6 +54,8 @@ struct InodeData {
-     dev: i32,
-     refcount: AtomicU64,
-     unlinked_fd: AtomicI64,
+@@ -61,6 +61,8 @@ struct InodeData {
+     // Each guest process that maps a file keeps its own handle open, so the read-only handles of
+     // an inode share one host file instead of holding one descriptor each.
+     read_only_file: Mutex<Weak<RwLock<File>>>,
 +    // Shared memory that is mapped in place of the file, see `open_shared_memory`.
 +    shared_memory: Mutex<Option<File>>,
  }
  
  enum InodeHandle {
-@@ -778,6 +780,33 @@ impl PassthroughFs {
+@@ -936,6 +938,33 @@ impl PassthroughFs {
          Ok(unsafe { File::from_raw_fd(fd) })
      }
  
@@ -51,38 +51,30 @@ index 811f783..edbb2dc 100644
      fn do_readdir<F>(
          &self,
          inode: Inode,
-@@ -1374,6 +1403,7 @@ impl FileSystem for PassthroughFs {
-                 dev: st.st_dev,
+@@ -1562,6 +1591,7 @@ impl FileSystem for PassthroughFs {
                  refcount: AtomicU64::new(2),
                  unlinked_fd: AtomicI64::new(-1),
+                 read_only_file: Mutex::new(Weak::new()),
 +                shared_memory: Mutex::new(None),
              }),
          );
  
-@@ -1467,6 +1497,7 @@ impl FileSystem for PassthroughFs {
-                     dev: st.st_dev,
+@@ -1664,6 +1694,7 @@ impl FileSystem for PassthroughFs {
                      refcount: AtomicU64::new(1),
                      unlinked_fd: AtomicI64::new(-1),
+                     read_only_file: Mutex::new(Weak::new()),
 +                    shared_memory: Mutex::new(None),
                  }),
              );
  
-@@ -2720,10 +2751,14 @@ impl FileSystem for PassthroughFs {
-         // HVF refuses shared mappings of files opened O_RDONLY. The guest still gets no
-         // write access. A file that cannot be opened for writing is mapped privately, and
-         // the guest does not see later changes to it.
--        let (file, map_flags) = match self.open_inode(inode, libc::O_RDWR) {
--            Ok(file) => (file, libc::MAP_SHARED),
--            Err(e) if writable => return Err(e),
--            Err(_) => (self.open_inode(inode, libc::O_RDONLY)?, libc::MAP_PRIVATE),
+@@ -3000,7 +3031,9 @@ impl FileSystem for PassthroughFs {
+         // well, and is kept read-only by mapping it into the guest without write access. A
+         // file the host may not write falls back to a private mapping: HVF maps it, but it
+         // doesn't see later changes to the file.
+-        let (file, map_flags) = if writable {
 +        let (file, map_flags) = if let Some(memory) = self.open_shared_memory(inode)? {
 +            (memory, libc::MAP_SHARED)
-+        } else {
-+            match self.open_inode(inode, libc::O_RDWR) {
-+                Ok(file) => (file, libc::MAP_SHARED),
-+                Err(e) if writable => return Err(e),
-+                Err(_) => (self.open_inode(inode, libc::O_RDONLY)?, libc::MAP_PRIVATE),
-+            }
-         };
-         let fd = file.as_raw_fd();
- 
++        } else if writable {
+             (self.open_inode(inode, libc::O_RDWR)?, libc::MAP_SHARED)
+         } else {
+             match self.open_inode(inode, libc::O_RDWR) {
