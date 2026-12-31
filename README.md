@@ -66,6 +66,20 @@ result/bin/macaway macaway.json    # or without the first step: nix run . -- mac
 
 They need no `nix develop`, and work with the VM in the current directory. After you change their source, run `nix build` again. On Linux, the same package has all but `macaway` and `viewer`.
 
+On GitHub, the workflow `.github/workflows/build.yml` builds all of this for each push to `main`, or when you start it by hand. Each run keeps three files for 14 days: `nixos.img.zst`, `Image`, and `macaway-mac.nix.zst` with the Mac programs. Install the disk and the kernel with the VM off (this replaces your disk):
+
+```sh
+nix run nixpkgs#zstd -- -d nixos.img.zst
+truncate -s 16G nixos.img
+```
+
+The Mac programs only run from the Nix store. `sudo` is needed because the file has no signature that Nix trusts:
+
+```sh
+nix run nixpkgs#zstd -- -dc macaway-mac.nix.zst | sudo nix-store --import | tail -1   # prints the package's path
+nix build -o result /nix/store/...-macaway                                            # use that path
+```
+
 `nix develop` and `make run` also work on a Mac, with the kernel and the memory for wulkan as variables:
 
 ```sh
