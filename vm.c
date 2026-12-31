@@ -183,6 +183,8 @@ int main(int argc, char **argv) {
         CHECK(krun_add_virtiofs3(ctx, "wulkan", pool, POOL_WINDOW_SIZE, false));
     }
 
+    // Do not use krun_add_disk3 with direct_io on macOS: a direct read from a hole in the image can
+    // zero other memory of the guest (github.com/utmapp/UTM/issues/4840, seen on macOS 27.2.1).
     CHECK(krun_add_disk(ctx, "root", disk, false));
     CHECK(krun_set_root_disk_remount(ctx, "/dev/vda", "ext4", NULL));
 

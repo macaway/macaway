@@ -1,0 +1,437 @@
+Runs up to 16 disk requests at the same time. libkrun waited for each one before it
+took the next, so the SSD never had more than one. Upstream only does it for reads yet,
+https://github.com/libkrun/libkrun/pull/1097 is a draft with several queues instead.
+
+This is how QEMU works on macOS, which has no io_uring: a pool of threads with normal
+reads and writes through the host's cache, and short polling before a thread sleeps.
+
+The queue is larger, as a 1 MiB request in 4 KiB pages filled all of it.
+
+--- a/src/devices/src/virtio/block/device.rs
++++ b/src/devices/src/virtio/block/device.rs
+@@ -15,7 +15,7 @@
+ use std::os::macos::fs::MetadataExt;
+ use std::path::PathBuf;
+ use std::result;
+-use std::sync::{Arc, Mutex};
++use std::sync::{Arc, RwLock};
+ use std::thread::JoinHandle;
+ 
+ use imago::{
+@@ -68,18 +68,18 @@
+ /// Helper object for setting up all `Block` fields derived from its backing file.
+ pub(crate) struct DiskProperties {
+     cache_type: CacheType,
+-    pub(crate) file: Arc<Mutex<SyncFormatAccess<Box<dyn DynStorage>>>>,
++    pub(crate) file: Arc<RwLock<SyncFormatAccess<Box<dyn DynStorage>>>>,
+     nsectors: u64,
+     image_id: Vec<u8>,
+ }
+ 
+ impl DiskProperties {
+     pub fn new(
+-        disk_image: Arc<Mutex<SyncFormatAccess<Box<dyn DynStorage>>>>,
++        disk_image: Arc<RwLock<SyncFormatAccess<Box<dyn DynStorage>>>>,
+         disk_image_id: Vec<u8>,
+         cache_type: CacheType,
+     ) -> io::Result<Self> {
+-        let disk_size = disk_image.lock().unwrap().size();
++        let disk_size = disk_image.read().unwrap().size();
+ 
+         // We only support disk size, which uses the first two words of the configuration space.
+         // If the image is not a multiple of the sector size, the tail bits are not exposed.
+@@ -145,11 +145,11 @@
+         match self.cache_type {
+             CacheType::Writeback => {
+                 // flush() first to force any cached data out.
+-                if self.file.lock().unwrap().flush().is_err() {
++                if self.file.read().unwrap().flush().is_err() {
+                     error!("Failed to flush block data on drop.");
+                 }
+                 // Sync data out to physical media on host.
+-                if self.file.lock().unwrap().sync().is_err() {
++                if self.file.read().unwrap().sync().is_err() {
+                     error!("Failed to sync block data on drop.")
+                 }
+             }
+@@ -205,7 +205,7 @@
+     // Host file and properties.
+     disk: Option<DiskProperties>,
+     cache_type: CacheType,
+-    disk_image: Arc<Mutex<SyncFormatAccess<Box<dyn DynStorage>>>>,
++    disk_image: Arc<RwLock<SyncFormatAccess<Box<dyn DynStorage>>>>,
+     disk_image_id: Vec<u8>,
+     worker_thread: Option<JoinHandle<()>>,
+     worker_stopfd: EventFd,
+@@ -281,7 +281,7 @@
+             }
+         };
+ 
+-        let disk_image = Arc::new(Mutex::new(disk_image));
++        let disk_image = Arc::new(RwLock::new(disk_image));
+ 
+         let disk_properties =
+             DiskProperties::new(disk_image.clone(), disk_image_id.clone(), cache_type)?;
+@@ -303,8 +303,8 @@
+         let config = VirtioBlkConfig {
+             capacity: disk_properties.nsectors(),
+             size_max: 0,
+-            // QUEUE_SIZE - 2
+-            seg_max: 254,
++            // 1 MiB in 4 KiB pages, so that several such requests fit into the queue.
++            seg_max: 256,
+             max_discard_sectors: u32::MAX,
+             max_discard_seg: 1,
+             discard_sector_alignment: discard_alignment as u32 / 512,
+--- a/src/devices/src/virtio/block/mod.rs
++++ b/src/devices/src/virtio/block/mod.rs
+@@ -13,7 +13,7 @@
+ pub const CONFIG_SPACE_SIZE: usize = 8;
+ pub const SECTOR_SHIFT: u8 = 9;
+ pub const SECTOR_SIZE: u64 = (0x01_u64) << SECTOR_SHIFT;
+-const QUEUE_SIZE: u16 = 256;
++const QUEUE_SIZE: u16 = 1024;
+ pub const NUM_QUEUES: usize = 1;
+ pub static QUEUE_CONFIG: [QueueConfig; NUM_QUEUES] = [QueueConfig::new(QUEUE_SIZE)];
+ 
+--- a/src/devices/src/virtio/block/worker.rs
++++ b/src/devices/src/virtio/block/worker.rs
+@@ -1,13 +1,15 @@
+ use crate::virtio::descriptor_utils::{Reader, Writer};
+ 
+-use super::super::DeviceQueue;
++use super::super::{DescriptorChain, DeviceQueue, Queue};
+ use super::device::{CacheType, DiskProperties};
+ 
+ use crate::virtio::InterruptTransport;
+ use std::io::{self, Write};
+ use std::os::fd::AsRawFd;
+ use std::result;
++use std::sync::{Arc, Mutex};
+ use std::thread;
++use std::time::{Duration, Instant};
+ use utils::epoll::{ControlOperation, Epoll, EpollEvent, EventSet};
+ use utils::eventfd::EventFd;
+ use virtio_bindings::virtio_blk::*;
+@@ -55,8 +57,19 @@
+ // Safe because DiscardWriteData only contains plain data.
+ unsafe impl ByteValued for DiscardWriteData {}
+ 
++/// How many requests run at the same time.
++const NUM_THREADS: usize = 16;
++
++/// How long to look for another request before waiting for the guest's notification, which costs
++/// a VM exit and waking a thread. The value is the default of QEMU's iothreads.
++const POLL_TIME: Duration = Duration::from_micros(32);
++
+ pub struct BlockWorker {
+-    device_queue: DeviceQueue,
++    queue: Mutex<Queue>,
++    queue_event: Arc<EventFd>,
++    /// Held by the one idle thread that waits for the guest. The other idle threads wait for
++    /// this lock.
++    epoll: Mutex<Epoll>,
+     interrupt: InterruptTransport,
+     mem: GuestMemoryMmap,
+     disk: DiskProperties,
+@@ -71,8 +84,19 @@
+         disk: DiskProperties,
+         stop_fd: EventFd,
+     ) -> Self {
++        let epoll = Epoll::new().unwrap();
++        for fd in [device_queue.event.as_raw_fd(), stop_fd.as_raw_fd()] {
++            let _ = epoll.ctl(
++                ControlOperation::Add,
++                fd,
++                &EpollEvent::new(EventSet::IN, fd as u64),
++            );
++        }
++
+         Self {
+-            device_queue,
++            queue: Mutex::new(device_queue.queue),
++            queue_event: device_queue.event,
++            epoll: Mutex::new(epoll),
+             interrupt,
+             mem,
+             disk,
+@@ -83,50 +107,65 @@
+     pub fn run(self) -> thread::JoinHandle<()> {
+         thread::Builder::new()
+             .name("block worker".into())
+-            .spawn(|| self.work())
++            .spawn(move || {
++                thread::scope(|scope| {
++                    for _ in 1..NUM_THREADS {
++                        thread::Builder::new()
++                            .name("block worker".into())
++                            .spawn_scoped(scope, || self.work())
++                            .unwrap();
++                    }
++                    self.work();
++                });
++                // Only now, as it stops all threads.
++                let _ = self.stop_fd.read();
++            })
+             .unwrap()
+     }
+ 
+-    fn work(mut self) {
+-        let virtq_ev_fd = self.device_queue.event.as_raw_fd();
+-        let stop_ev_fd = self.stop_fd.as_raw_fd();
++    fn work(&self) {
++        while let Some(head) = self.next_request() {
++            self.process_chain(head);
++        }
++    }
+ 
+-        let epoll = Epoll::new().unwrap();
++    /// Waits for a request. Returns `None` when the device stops.
++    fn next_request(&self) -> Option<DescriptorChain<'_>> {
++        let epoll = self.epoll.lock().unwrap();
++        loop {
++            let start = Instant::now();
++            while start.elapsed() < POLL_TIME {
++                if let Some(head) = self.queue.lock().unwrap().pop(&self.mem) {
++                    return Some(head);
++                }
++                for _ in 0..32 {
++                    std::hint::spin_loop();
++                }
++            }
+ 
+-        let _ = epoll.ctl(
+-            ControlOperation::Add,
+-            virtq_ev_fd,
+-            &EpollEvent::new(EventSet::IN, virtq_ev_fd as u64),
+-        );
++            {
++                let mut queue = self.queue.lock().unwrap();
++                queue.disable_notification(&self.mem).unwrap();
++                if let Some(head) = queue.pop(&self.mem) {
++                    // Releases `epoll`: the next thread waits while this one works.
++                    return Some(head);
++                }
++                if queue.enable_notification(&self.mem).unwrap() {
++                    continue;
++                }
++            }
+ 
+-        let _ = epoll.ctl(
+-            ControlOperation::Add,
+-            stop_ev_fd,
+-            &EpollEvent::new(EventSet::IN, stop_ev_fd as u64),
+-        );
+-
+-        loop {
+-            let mut epoll_events = vec![EpollEvent::new(EventSet::empty(), 0); 32];
+-            match epoll.wait(epoll_events.len(), -1, epoll_events.as_mut_slice()) {
++            let mut epoll_events = [EpollEvent::new(EventSet::empty(), 0); 2];
++            match epoll.wait(epoll_events.len(), -1, &mut epoll_events) {
+                 Ok(ev_cnt) => {
+                     for event in &epoll_events[0..ev_cnt] {
+-                        let source = event.fd();
+-                        let event_set = event.event_set();
+-                        match event_set {
+-                            EventSet::IN if source == virtq_ev_fd => {
+-                                self.process_queue_event();
+-                            }
+-                            EventSet::IN if source == stop_ev_fd => {
+-                                debug!("stopping worker thread");
+-                                let _ = self.stop_fd.read();
+-                                return;
+-                            }
+-                            _ => {
+-                                log::warn!(
+-                                    "Received unknown event: {event_set:?} from fd: {source:?}"
+-                                );
+-                            }
++                        if event.fd() == self.stop_fd.as_raw_fd() {
++                            debug!("stopping worker thread");
++                            return None;
+                         }
++                        if let Err(e) = self.queue_event.read() {
++                            error!("Failed to get queue event: {e:?}");
++                        }
+                     }
+                 }
+                 Err(e) => {
+@@ -136,83 +175,57 @@
+         }
+     }
+ 
+-    fn process_queue_event(&mut self) {
+-        if let Err(e) = self.device_queue.event.read() {
+-            error!("Failed to get queue event: {e:?}");
+-        } else {
+-            self.process_virtio_queues();
+-        }
+-    }
+-
+-    /// Process device virtio queue(s).
+-    fn process_virtio_queues(&mut self) {
+-        let mem = self.mem.clone();
+-        loop {
+-            self.device_queue.queue.disable_notification(&mem).unwrap();
+-
+-            self.process_queue(&mem);
+-
+-            if !self.device_queue.queue.enable_notification(&mem).unwrap() {
+-                break;
++    fn process_chain(&self, head: DescriptorChain) {
++        let mem = &self.mem;
++        let mut reader = match Reader::new(mem, head.clone()) {
++            Ok(r) => r,
++            Err(e) => {
++                error!("invalid descriptor chain: {e:?}");
++                return;
+             }
+-        }
+-    }
++        };
++        let mut writer = match Writer::new(mem, head.clone()) {
++            Ok(r) => r,
++            Err(e) => {
++                error!("invalid descriptor chain: {e:?}");
++                return;
++            }
++        };
++        let request_header: RequestHeader = match reader.read_obj() {
++            Ok(h) => h,
++            Err(e) => {
++                error!("invalid request header: {e:?}");
++                return;
++            }
++        };
+ 
+-    fn process_queue(&mut self, mem: &GuestMemoryMmap) {
+-        while let Some(head) = self.device_queue.queue.pop(mem) {
+-            let mut reader = match Reader::new(mem, head.clone()) {
+-                Ok(r) => r,
++        let (status, len): (u8, usize) =
++            match self.process_request(request_header, &mut reader, &mut writer) {
++                Ok(l) => (VIRTIO_BLK_S_OK.try_into().unwrap(), l),
+                 Err(e) => {
+-                    error!("invalid descriptor chain: {e:?}");
+-                    continue;
++                    error!("error processing request: {e:?}");
++                    (VIRTIO_BLK_S_IOERR.try_into().unwrap(), 0)
+                 }
+             };
+-            let mut writer = match Writer::new(mem, head.clone()) {
+-                Ok(r) => r,
+-                Err(e) => {
+-                    error!("invalid descriptor chain: {e:?}");
+-                    continue;
+-                }
+-            };
+-            let request_header: RequestHeader = match reader.read_obj() {
+-                Ok(h) => h,
+-                Err(e) => {
+-                    error!("invalid request header: {e:?}");
+-                    continue;
+-                }
+-            };
+ 
+-            let (status, len): (u8, usize) =
+-                match self.process_request(request_header, &mut reader, &mut writer) {
+-                    Ok(l) => (VIRTIO_BLK_S_OK.try_into().unwrap(), l),
+-                    Err(e) => {
+-                        error!("error processing request: {e:?}");
+-                        (VIRTIO_BLK_S_IOERR.try_into().unwrap(), 0)
+-                    }
+-                };
++        if let Err(e) = writer.write_obj(status) {
++            error!("Failed to write virtio block status: {e:?}")
++        }
+ 
+-            if let Err(e) = writer.write_obj(status) {
+-                error!("Failed to write virtio block status: {e:?}")
+-            }
++        let mut queue = self.queue.lock().unwrap();
++        if let Err(e) = queue.add_used(mem, head.index, len as u32) {
++            error!("failed to add used elements to the queue: {e:?}");
++        }
+ 
+-            if let Err(e) = self
+-                .device_queue
+-                .queue
+-                .add_used(mem, head.index, len as u32)
+-            {
+-                error!("failed to add used elements to the queue: {e:?}");
++        if queue.needs_notification(mem).unwrap() {
++            if let Err(e) = self.interrupt.try_signal_used_queue() {
++                error!("error signalling queue: {e:?}");
+             }
+-
+-            if self.device_queue.queue.needs_notification(mem).unwrap() {
+-                if let Err(e) = self.interrupt.try_signal_used_queue() {
+-                    error!("error signalling queue: {e:?}");
+-                }
+-            }
+         }
+     }
+ 
+     fn process_request(
+-        &mut self,
++        &self,
+         request_header: RequestHeader,
+         reader: &mut Reader,
+         writer: &mut Writer,
+@@ -240,7 +253,8 @@
+             }
+             VIRTIO_BLK_T_FLUSH => match self.disk.cache_type() {
+                 CacheType::Writeback => {
+-                    let diskfile = self.disk.file.lock().unwrap();
++                    // The guest only waits for writes that were done before this request.
++                    let diskfile = self.disk.file.read().unwrap();
+                     diskfile.flush().map_err(RequestError::FlushingToDisk)?;
+                     diskfile.sync().map_err(RequestError::FlushingToDisk)?;
+                     Ok(0)
+@@ -265,7 +279,7 @@
+                     .map_err(RequestError::ReadingFromDescriptor)?;
+                 self.disk
+                     .file
+-                    .lock()
++                    .write()
+                     .unwrap()
+                     .discard_to_any(
+                         discard_write_data.sector * 512,
+@@ -282,7 +296,7 @@
+                 if unmap {
+                     self.disk
+                         .file
+-                        .lock()
++                        .write()
+                         .unwrap()
+                         .discard_to_zero(
+                             discard_write_data.sector * 512,
+@@ -292,7 +306,7 @@
+                 } else {
+                     self.disk
+                         .file
+-                        .lock()
++                        .read()
+                         .unwrap()
+                         .write_zeroes(
+                             discard_write_data.sector * 512,
+--- a/src/devices/src/virtio/file_traits.rs
++++ b/src/devices/src/virtio/file_traits.rs
+@@ -446,7 +446,7 @@
+             .len()
+             .try_into()
+             .map_err(|e| Error::new(ErrorKind::InvalidData, e))?;
+-        self.file.lock().unwrap().readv(iovec, offset)?;
++        self.file.read().unwrap().readv(iovec, offset)?;
+         Ok(full_length)
+     }
+ 
+@@ -476,7 +476,7 @@
+             .len()
+             .try_into()
+             .map_err(|e| Error::new(ErrorKind::InvalidData, e))?;
+-        self.file.lock().unwrap().writev(iovec, offset)?;
++        self.file.read().unwrap().writev(iovec, offset)?;
+         Ok(full_length)
+     }
+ }

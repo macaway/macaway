@@ -170,6 +170,7 @@
           ./patches/libkrun-macos-dax.patch
           ./patches/libkrun-macos-qos.patch
           ./patches/libkrun-macos-shared-memory.patch
+          ./patches/libkrun-parallel-disk-requests.patch
         ];
         makeFlags = [
           "PREFIX=${placeholder "out"}"
@@ -179,6 +180,9 @@
         # Without EFI, the Makefile moves libkrun.dylib onto itself and fails.
         postPatch = old.postPatch + ''
           sed -i '/mv target\/release\/libkrun.dylib/d' Makefile
+          # imago blocks all other disk requests during an fsync, which only needs the file open.
+          substituteInPlace $cargoDepsCopy/source-registry-0/imago-*/src/file.rs --replace-fail \
+            'libc::fsync(self.file.write()' 'libc::fsync(self.file.read()'
         '';
         postInstall = "";
       });
