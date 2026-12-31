@@ -95,7 +95,7 @@ expect() {
 }
 expect 'cpus=4' "$tmp/out"
 expect 'MemTotal: +(39|40|41)[0-9]{5} kB' "$tmp/out"
-expect 'root=xfs size= *8G' "$tmp/out"
+expect 'root=ext4 size= *8G' "$tmp/out"
 expect 'owner=00' "$tmp/out"
 expect 'http=200' "$tmp/out"
 expect 'outputs=1' "$tmp/out"

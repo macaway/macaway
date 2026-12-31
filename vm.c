@@ -184,7 +184,7 @@ int main(int argc, char **argv) {
     }
 
     CHECK(krun_add_disk(ctx, "root", disk, false));
-    CHECK(krun_set_root_disk_remount(ctx, "/dev/vda", "xfs", NULL));
+    CHECK(krun_set_root_disk_remount(ctx, "/dev/vda", "ext4", NULL));
 
     // The guest configures the network itself.
     uint8_t mac[] = {0x5a, 0x94, 0xef, 0xe4, 0x0c, 0xee};

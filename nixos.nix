@@ -1,5 +1,5 @@
 # What every guest of the VM needs: the flake's nixosModules.default.
-# system.build.disk is a bare XFS image of the system, without partitions.
+# system.build.disk is a bare ext4 image of the system, without partitions.
 { self, wulkan }:
 {
   config,
@@ -47,7 +47,7 @@ in
 
     fileSystems."/" = {
       device = "/dev/vda";
-      fsType = "xfs";
+      fsType = "ext4";
       autoResize = true;
     };
 
@@ -143,8 +143,8 @@ in
       pkgs.runCommand "nixos.img"
         {
           nativeBuildInputs = [
+            pkgs.e2fsprogs
             pkgs.fakeroot
-            pkgs.xfsprogs
           ];
         }
         ''
@@ -160,12 +160,9 @@ in
           chmod -R u+w root/etc/nixos/macaway
           touch root/etc/NIXOS
 
-          # Some room for the XFS metadata and log, and for the first boot.
+          # Some room for the ext4 metadata and journal, and for the first boot.
           truncate -s $(($(du -sm root | cut -f1) * 12 / 10 + 200))M $out
-          # One allocation group: mkfs fills some of several up to the last block,
-          # and then XFS shuts down when it needs a block there for its indexes.
-          # mkfs wants two for a spare superblock, which growing the disk adds.
-          fakeroot mkfs.xfs -q -L nixos -d agcount=1 --unsupported -p root $out
+          fakeroot mkfs.ext4 -q -L nixos -d root $out
         '';
   };
 }

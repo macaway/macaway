@@ -1,6 +1,6 @@
 # macaway
 
-A small NixOS 26.11 VM on [libkrun](https://github.com/libkrun/libkrun) for aarch64 Linux hosts with `/dev/kvm` and Macs with Apple Silicon. It has 4 CPUs, 4 GiB of memory, a preallocated XFS root disk, the console on your terminal, vsock, and networking through passt (gvproxy on macOS).
+A small NixOS 26.11 VM on [libkrun](https://github.com/libkrun/libkrun) for aarch64 Linux hosts with `/dev/kvm` and Macs with Apple Silicon. It has 4 CPUs, 4 GiB of memory, a preallocated ext4 root disk, the console on your terminal, vsock, and networking through passt (gvproxy on macOS).
 
 ```sh
 nix develop
