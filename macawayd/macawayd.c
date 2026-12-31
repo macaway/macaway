@@ -686,7 +686,7 @@ main(int argc, char **argv)
         .changed = on_rdp_changed,
         .changed_data = &p,
     };
-    gboolean no_input = FALSE, no_clipboard = FALSE, verbose = FALSE;
+    gboolean no_input = FALSE, no_clipboard = FALSE, no_audio = FALSE, verbose = FALSE;
     const GOptionEntry entries[] = {
         { "port", 0, 0, G_OPTION_ARG_INT, &rdp_config.vsock_port,
           "The vsock port the RDP server listens on (default 3389)",
@@ -697,6 +697,8 @@ main(int argc, char **argv)
           "Create no uinput devices: no input from the client", NULL },
         { "no-clipboard", 0, 0, G_OPTION_ARG_NONE, &no_clipboard,
           "Leave the session's clipboard and the client's apart", NULL },
+        { "no-audio", 0, 0, G_OPTION_ARG_NONE, &no_audio,
+          "Forward neither the session's sound nor the client's microphone", NULL },
         { "verbose", 0, 0, G_OPTION_ARG_NONE, &verbose, "A line for every frame", NULL },
         G_OPTION_ENTRY_NULL,
     };
@@ -725,6 +727,7 @@ main(int argc, char **argv)
         return 2;
     }
 
+    rdp_config.no_audio = no_audio;
     rdp_config.verbose = verbose;
     log_init(verbose);
 

@@ -35,6 +35,15 @@ in
       '';
     };
 
+    audio.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Play the guest's sound on the host, and offer the viewer's microphone
+        to the guest if the viewer runs with `/microphone`.
+      '';
+    };
+
     wulkan.poolSize = lib.mkOption {
       type = lib.types.ints.between 1 4096;
       default = 4096;
@@ -193,7 +202,8 @@ in
             StartLimitIntervalSec = 0;
           };
           serviceConfig = {
-            ExecStart = lib.getExe' pkgs.macawayd "macawayd";
+            ExecStart =
+              lib.getExe' pkgs.macawayd "macawayd" + lib.optionalString (!cfg.audio.enable) " --no-audio";
             Restart = "on-failure";
             RestartSec = 2;
           };
@@ -218,7 +228,7 @@ in
         services.pipewire = {
           enable = true;
           pulse.enable = true;
-          configPackages = [
+          configPackages = lib.optionals cfg.audio.enable [
             (pkgs.writeTextDir "share/pipewire/pipewire.conf.d/10-macaway-rdp-audio.conf" (
               builtins.readFile ./10-macaway-rdp-audio.conf
             ))

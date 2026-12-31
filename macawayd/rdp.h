@@ -45,6 +45,8 @@ struct rdp_config {
     /* Where the compositor put the outputs, which the pointer is mapped onto;
      * NULL, or while it has not said, the client's layout is used. */
     struct wayland_screens *screens;
+    /* Neither the session's sound nor the client's microphone. */
+    bool no_audio;
     bool verbose;
     /* Called whenever the server has dispatched: the client's state, the
      * size it wants, or whether it wants the whole screen may be another. */
