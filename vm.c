@@ -194,6 +194,11 @@ int main(int argc, char **argv) {
     KrunRngDevice rng = CHECK(krun_rng_device_new(&err));
     krun_mmio_device_manager_add(devices, rng);
 
+    // Gives memory that the guest frees back to the host. macOS only takes it back in this mode.
+    KrunBalloonDevice balloon = CHECK(krun_balloon_device_new(&err));
+    krun_balloon_device_set_free_page_reporting_mode(balloon, KRUN_FREE_PAGE_REPORTING_MODE_REPLACE);
+    krun_mmio_device_manager_add(devices, balloon);
+
     // Optional: share this directory with the guest, read-only, as virtiofs "share".
     const char *share = getenv("VM_SHARE");
     if (share) {

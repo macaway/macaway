@@ -78,6 +78,8 @@ The virtual CPUs, `wulkan-host` and `viewer` run at a higher priority than the M
 
 libkrun handles up to 16 disk requests at the same time (`libkrun-parallel-disk-requests.patch`), through the Mac's file cache. Direct I/O is off, because a macOS bug makes it corrupt guest memory ([UTM issue 4840](https://github.com/utmapp/UTM/issues/4840)).
 
+Memory that the guest frees goes back to macOS within about 20 seconds: a virtio balloon device reports free blocks of 4 MiB, and libkrun replaces them with fresh memory. Files that the guest read stay in its cache, which counts as used, until a program needs the memory. To give that back as well, run `echo 3 > /proc/sys/vm/drop_caches` in the guest as root. After many small files are deleted, part of the memory stays in use, because few whole blocks are free. `--memory` is still the most that the guest can use.
+
 `nix develop .#kernel` and `make test` are Linux-only so far.
 
 ### macaway
