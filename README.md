@@ -51,12 +51,12 @@ For Bluetooth adapters, the image only has Realtek's firmware (as in the TP-Link
 The disk and our kernel contain Linux programs, which Nix on a Mac cannot build by itself. This command builds them in a temporary VM:
 
 ```sh
-nix run .#bootstrap-image -- new/nixos.img    # also writes the kernel, new/Image
+nix run .#bootstrap-image -- new/nixos.img
 ```
 
-It needs no other VM or image, but about 25 GB of free space next to the new disk while it runs. It never replaces files, and at the end, or after Ctrl-C, it deletes all but the two results. The disk has 16 GB, and only the used part takes space on the Mac. The temporary VM is a small Linux with Nix and busybox (`bootstrap-init.sh`), which mounts this repository read-only.
+It needs no other VM or image, but about 25 GB of free space next to the new disk while it runs. It never replaces files, and at the end, or after Ctrl-C, it deletes all but the new disk. The disk has 16 GB, and only the used part takes space on the Mac. The temporary VM is a small Linux with Nix and busybox (`bootstrap-init.sh`), which mounts this repository read-only.
 
-On an aarch64 Linux machine, `nix build .#guest` builds the same two files.
+On an aarch64 Linux machine, `nix build .#nixos-disk` builds the same disk.
 
 The programs for the Mac are in the flake's default package:
 
@@ -69,13 +69,13 @@ They need no `nix develop`, and work with the VM in the current directory. After
 
 The GitHub workflow `.github/workflows/build.yml` builds the disk, the kernel and the Mac programs for each push to `main`, to check that they build. It keeps no files.
 
-`nix develop` and `make run` also work on a Mac, with the kernel and the memory for wulkan as variables:
+`nix develop` and `make run` also work on a Mac, with the memory for wulkan as a variable:
 
 ```sh
-VM_KERNEL=Image VM_POOL=pool make run
+VM_POOL=pool make run
 ```
 
-Without `VM_KERNEL`, the VM boots libkrun's kernel. `VM_POOL` is the memory for wulkan, see below. It needs `libkrun-macos-dax.patch`, which the flake applies: libkrun 2.0.0 cannot map that memory into the guest on macOS without it.
+`VM_POOL` is the memory for wulkan, see below. It needs `libkrun-macos-dax.patch`, which the flake applies: libkrun 2.0.0 cannot map that memory into the guest on macOS without it.
 
 The virtual CPUs, `wulkan-host` and `viewer` run at a higher priority than the Mac's other programs, so that a busy Mac does not slow the desktop down (`libkrun-macos-qos.patch` for the virtual CPUs). Leave one of the Mac's cores to macOS: with a virtual CPU for each core, the desktop stutters while all of them are busy. On an M1 Pro with 10 cores, 9 virtual CPUs have 98% of the throughput of 10.
 
@@ -98,8 +98,8 @@ Memory that the guest frees goes back to macOS within about 20 seconds: a virtio
 }
 ```
 
-- `Image`, the disk, and the VM's sockets are in the directory of the JSON file. All settings but `disk` are optional.
-- `"nested_virt": true` lets the VM run virtual machines of its own with KVM. This needs an Apple M3 or newer, and our kernel. It is untested, because this project only had an M1 so far. If it works, the guest has `/dev/kvm`.
+- The disk and the VM's sockets are in the directory of the JSON file. All settings but `disk` are optional.
+- `"nested_virt": true` lets the VM run virtual machines of its own with KVM. This needs an Apple M3 or newer. It is untested, because this project only had an M1 so far. If it works, the guest has `/dev/kvm`.
 - With USB devices, it asks for your `sudo` password once, at the start. A device can be plugged in later, or again.
 - To see the desktop, run `result/bin/viewer` in the directory of the VM once `macaway` says that the VM is up. Closing the viewer leaves the VM running.
 - Ctrl-C shuts the VM down, a second Ctrl-C kills it.
@@ -126,7 +126,7 @@ Without changes, this builds and downloads nothing. To update nixpkgs, run `nix 
 
 Changes in the VM and changes on the host are separate: an existing `nixos.img` does not pick up edits to `system/` on the host. In the VM, `/etc/nixos/macaway/system` is only part of the copy, and edits there have no effect.
 
-The host provides the kernel (see below), so the NixOS `boot.kernel*` options have no effect. The VM runs `/init` on the disk as PID 1, which is a link to the current system profile.
+The kernel is part of the system on the disk, so a rebuild updates it together with its modules, and the VM uses it from the next start. It comes from the macaway flake (see below), so the NixOS `boot.kernel*` options have no effect. `vm` reads it from the current system profile on the disk with `debugfs`, after `e2fsck` has replayed the filesystem's journal. The VM runs `/init` on the disk as PID 1, which is a link to the same profile.
 
 The image contains Mesa and sway. There is no virtual GPU, so sway needs its software renderer:
 
@@ -136,12 +136,12 @@ XDG_RUNTIME_DIR=/run/user/0 WLR_BACKENDS=headless WLR_RENDERER=pixman sway
 
 ## Own kernel and modules
 
-By default the VM boots libkrun's kernel (libkrunfw), which cannot load modules. The flake's `kernel` package is Linux 7.4 with module support and one small patch (`kernel-wait-for-console.patch`), which makes the kernel wait for the console before it starts init. `kernel.config` lists every option it turns on, on top of `allnoconfig` (everything off), and covers only libkrun's virtual devices and what NixOS and wulkan need.
+The VM boots the kernel on its disk, the flake's `kernel` package. It is Linux 7.4 with module support and one small patch (`kernel-wait-for-console.patch`), which makes the kernel wait for the console before it starts init. `kernel.config` lists every option it turns on, on top of `allnoconfig` (everything off), and covers only libkrun's virtual devices and what NixOS and wulkan need.
 
 ```sh
 nix develop .#kernel   # the first time builds the kernel (the disk image needs it too)
 make -C module         # builds module/hello.ko on the host
-make run               # boots our kernel
+make run               # boots this kernel, not the one on the disk
 ```
 
 In the guest, mount `module/` (read-only) and load the module:
@@ -154,17 +154,17 @@ rmmod hello
 
 You can rebuild on the host while the VM runs, then `rmmod` and `insmod` again.
 
-The shell sets `VM_KERNEL` (the kernel `Image` that `vm` boots), `VM_SHARE` (the directory `vm` shares with the guest), and `KDIR` (the kernel build directory for modules). To change kernel options, edit `kernel.config` and enter the shell again.
+The shell sets `VM_KERNEL` (the kernel that `vm` boots instead of the one on the disk), `VM_SHARE` (the directory `vm` shares with the guest), and `KDIR` (the kernel build directory for modules). To change kernel options, edit `kernel.config` and enter the shell again. The disk's `wulkan.ko` only fits the kernel on the disk, so rebuild the system as well if the options change kernel structures. A disk without a kernel, like that of `bootstrap-image`, boots libkrun's kernel (libkrunfw), which cannot load modules.
 
 ## wulkan
 
 [wulkan](https://github.com/weaselway/wulkand) is a kernel module that offers the virtio_gpu interface and sends Mesa's Vulkan commands (Venus) over vsock to a program outside the VM, which renders them. In weaselway that program is `wulkan-host.exe` on Windows. `host/` is its port to Linux and macOS, which runs the commands with the host's Vulkan driver.
 
-On a Mac (macOS 26, with `Image` as described above):
+On a Mac (macOS 26):
 
 ```sh
 nix develop
-VM_KERNEL=Image VM_POOL=pool make run                 # host terminal 1
+VM_POOL=pool make run                                 # host terminal 1
 wulkan-host pool                                      # host terminal 2, also in `nix develop`
 ```
 

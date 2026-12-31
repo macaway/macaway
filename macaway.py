@@ -2,7 +2,7 @@
 """Runs the VM on a Mac: vm, wulkan-host, and vm-usb for each USB device. Ctrl-C
 shuts the VM down, a second Ctrl-C kills it. Run viewer to see the desktop.
 
-It works in the directory of CONFIG, with the kernel in the file Image."""
+It works in the directory of CONFIG."""
 import argparse
 import fcntl
 import json
@@ -92,8 +92,6 @@ def check_disk(path):
 def run(config):
     check_disk(config["disk"])
     env = dict(os.environ, VM_POOL="pool")
-    if os.path.exists("Image"):
-        env.setdefault("VM_KERNEL", "Image")
 
     # `kill` and closing the terminal are like Ctrl-C.
     signal.signal(signal.SIGTERM, signal.default_int_handler)

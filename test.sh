@@ -2,7 +2,7 @@
 # Builds a fresh test.img, boots it, and checks CPUs, memory, root disk, network,
 # vsock, vm-shell, sway, systemd, and that rebuilding the system inside the VM changes
 # nothing. Run with `make test` inside `nix develop`, or inside
-# `nix develop .#kernel` to also check our kernel, the example module, vm-usb
+# `nix develop .#kernel` to also check the example module, vm-usb
 # with a simulated microphone, and wulkan with wulkan-host rendering on lavapipe.
 set -euo pipefail
 cd "$(dirname "$0")"

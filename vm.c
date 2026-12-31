@@ -18,7 +18,9 @@
 #include <mach/mach.h>
 #endif
 
-// Replaces libkrun's default command line for VM_KERNEL, as that has `nomodule`.
+// The kernel on the disk, part of the NixOS system that /init starts.
+#define DISK_KERNEL "/nix/var/nix/profiles/system/macaway-kernel/Image"
+// Replaces libkrun's default command line for our kernel, as that has `nomodule`.
 #define KERNEL_CMDLINE "panic=-1 console=hvc0 rw quiet"
 // NixOS's /init runs as PID 1. The kernel passes TERM on to it.
 #define ROOT_CMDLINE "root=/dev/vda rootfstype=ext4 rootwait init=/init TERM=%s"
@@ -70,13 +72,61 @@ static void check(const char *what) {
 }
 #define CHECK(call) (call); check(#call)
 
+static const char *tmpdir(void) {
+    const char *tmp = getenv("TMPDIR");
+    return tmp ? tmp : "/tmp";
+}
+
+// Runs a program without its input and output, and returns its exit code.
+static int run(char *const argv[]) {
+    pid_t pid = fork();
+    if (pid < 0) die("fork");
+    if (pid == 0) {
+        int null = open("/dev/null", O_RDWR);
+        if (null < 0 || dup2(null, 0) < 0 || dup2(null, 1) < 0) _exit(127);
+        int err = fcntl(2, F_DUPFD_CLOEXEC, 3);
+        dup2(null, 2);
+        execvp(argv[0], argv);
+        dprintf(err, "vm: exec %s: %s\n", argv[0], strerror(errno));
+        _exit(127);
+    }
+    int status;
+    while (waitpid(pid, &status, 0) < 0)
+        if (errno != EINTR) die("waitpid");
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 127;
+}
+
+// Copies the kernel from the disk to a new temporary file. Returns false if the disk has none.
+static bool read_disk_kernel(const char *disk, char *file, size_t size) {
+    // After a crash, the current system may only be in the journal. 1: it was replayed.
+    int status = run((char *[]){"e2fsck", "-y", "-E", "journal_only", (char *)disk, NULL});
+    if (status > 1) {
+        fprintf(stderr, "vm: cannot read the filesystem of %s (e2fsck: %d)\n", disk, status);
+        exit(1);
+    }
+    snprintf(file, size, "%s/vm-kernel-XXXXXX", tmpdir());
+    int fd = mkstemp(file);
+    if (fd < 0) die(file);
+    char command[1200];
+    snprintf(command, sizeof(command), "dump " DISK_KERNEL " \"%s\"", file);
+    status = run((char *[]){"debugfs", "-R", command, (char *)disk, NULL}); // 0 also without a kernel
+    struct stat st;
+    if (status == 0 && stat(file, &st) == 0 && st.st_size > 0) {
+        close(fd);
+        return true;
+    }
+    close(fd);
+    unlink(file);
+    if (status != 0) exit(1);
+    return false;
+}
+
 #ifdef __APPLE__
 // Starts gvproxy (user mode networking, as passt is Linux-only) and writes the
 // path of its socket to `sock`. gvproxy does not notice when this process exits,
 // so a helper process waits for that and stops it.
 static void start_gvproxy(char *sock, size_t size) {
-    const char *tmp = getenv("TMPDIR");
-    if (!tmp) tmp = "/tmp";
+    const char *tmp = tmpdir();
     if (snprintf(sock, size, "%s/vm-net-%d.sock", tmp, getpid()) >= (int)size) {
         fprintf(stderr, "vm: TMPDIR is too long for a socket path\n");
         exit(1);
@@ -177,6 +227,13 @@ int main(int argc, char **argv) {
     if (lock < 0) die(disk);
     if (flock(lock, LOCK_EX | LOCK_NB) < 0) die("disk is in use");
 
+    // Optional: boot this kernel instead of the disk's.
+    const char *kernel = getenv("VM_KERNEL");
+    char disk_kernel[1024];
+    bool from_disk = !kernel && read_disk_kernel(disk, disk_kernel, sizeof(disk_kernel));
+    if (from_disk) kernel = disk_kernel;
+    else if (!kernel) fprintf(stderr, "vm: the disk has no kernel, starting libkrun's\n");
+
 #ifdef __APPLE__
     // Without a role, macOS ignores the priority that libkrun gives the virtual CPUs.
     task_category_policy_data_t role = {.role = TASK_DEFAULT_APPLICATION};
@@ -255,8 +312,6 @@ int main(int argc, char **argv) {
     }
     krun_mmio_device_manager_add(devices, vsock);
 
-    // Optional: boot this kernel Image instead of libkrunfw's.
-    const char *kernel = getenv("VM_KERNEL");
     KrunPayload payload = CHECK(kernel ? krun_payload_load_external(KRUN_PATH(kernel), KRUN_KERNEL_FORMAT_RAW,
                                                                     KRUN_PATH(NULL), KRUN_STR(KERNEL_CMDLINE), &err)
                                        : krun_payload_load_krunfw(&err));
@@ -271,7 +326,9 @@ int main(int argc, char **argv) {
     krun_vmm_builder_nested_virt(builder, nested_virt);
     krun_vmm_builder_payload(builder, payload);
     krun_vmm_builder_devices(builder, devices);
-    KrunVmm vmm = CHECK(krun_vmm_builder_build(builder, &err));
+    KrunVmm vmm = krun_vmm_builder_build(builder, &err);
+    if (from_disk) unlink(disk_kernel); // it is in the guest's memory now
+    check("krun_vmm_builder_build");
 
     // Only returns on error; otherwise it exits the process when the VM stops.
     CHECK(krun_vmm_run_and_exit(vmm, &err));

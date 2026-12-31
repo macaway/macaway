@@ -35,7 +35,7 @@
     let
       system = "aarch64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
-      # The kernel that libkrun boots without VM_KERNEL: the release's generated C
+      # The kernel that boots a disk without a kernel (bootstrap-image): the release's generated C
       # file, which contains the kernel. nixpkgs has an older version.
       libkrunfw =
         pkgs:
@@ -198,7 +198,12 @@
 
       # macOS host: runs the guest image, which bootstrap-image builds.
       darwin = nixpkgs.legacyPackages.aarch64-darwin;
-      darwin-vm-tools = vm-tools darwin { path = [ darwin.gvproxy ]; };
+      darwin-vm-tools = vm-tools darwin {
+        path = [
+          darwin.gvproxy
+          darwin.e2fsprogs
+        ];
+      };
       # KosmicKrisp, Mesa's Vulkan driver on Metal, for wulkan-host. From Mesa's
       # main branch, because 26.3 has no geometry shaders, and with them zink
       # offers OpenGL 4.6 instead of 2.1.
@@ -328,7 +333,7 @@
         echo ${builtins.unsafeDiscardStringContext pkgs.gitMinimal} > root/etc/git-path
         tar -c --owner=0 --group=0 --numeric-owner -C root -f $out .
       '';
-      # Builds nixos.img and Image on a Mac.
+      # Builds nixos.img on a Mac.
       bootstrap-image = darwin.writeShellApplication {
         name = "bootstrap-image.sh";
         runtimeInputs = [
@@ -348,6 +353,7 @@
         nativeBuildInputs = [
           pkgs.pkg-config
           pkgs.passt
+          pkgs.e2fsprogs
           pkgs.socat
           pkgs.util-linux
           pkgs.netcat # nc for vm-shell, which macOS has
@@ -368,11 +374,6 @@
         nixos-disk = nixos.config.system.build.disk;
         inherit kernel;
         wulkan-host = wulkan-host pkgs;
-        # What a VM needs: copy both files next to each other.
-        guest = pkgs.linkFarm "macaway-guest" {
-          "nixos.img" = nixos.config.system.build.disk;
-          "Image" = "${kernel}/Image";
-        };
         # The programs for the host.
         default = pkgs.symlinkJoin {
           name = "macaway";
@@ -381,6 +382,7 @@
             (vm-tools pkgs {
               path = [
                 pkgs.passt
+                pkgs.e2fsprogs
                 pkgs.netcat
                 pkgs.openssh
               ];
@@ -407,6 +409,7 @@
         nativeBuildInputs = [
           darwin.pkg-config
           darwin.gvproxy
+          darwin.e2fsprogs
           darwin.socat
           darwin-wulkan-host
           viewer

@@ -19,9 +19,7 @@ answers() { "${ssh[@]}" true 2>/dev/null </dev/null; }
 
 vm=
 if ! answers && ! nc -w 1 -U vsock-ssh.sock >/dev/null 2>&1 </dev/null; then
-    if [ -z "${VM_KERNEL:-}" ] && [ -e Image ]; then
-        export VM_KERNEL=Image VM_POOL="${VM_POOL:-pool}"
-    fi
+    export VM_POOL="${VM_POOL:-pool}"
     echo "starting the VM, its console is in vm.log" >&2
     nohup "${start[@]}" >vm.log 2>&1 </dev/null &
     vm=$!

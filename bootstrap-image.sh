@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Builds a new disk for the VM, and its kernel as `Image` in the same directory:
-# bootstrap-image.sh OUT.IMG
+# Builds a new disk for the VM: bootstrap-image.sh OUT.IMG
 # The build runs in a temporary VM, see bootstrap-init.sh. The flake sets
 # BOOTSTRAP_ROOT and REPO: nix run .#bootstrap-image -- OUT.IMG
 set -euo pipefail
@@ -12,12 +11,10 @@ fi
 mkdir -p "$(dirname "$1")"
 dir=$(cd "$(dirname "$1")" && pwd)
 img=$dir/$(basename "$1")
-for file in "$img" "$dir/Image"; do
-    if [ -e "$file" ]; then
-        echo "bootstrap-image.sh: $file exists. The disk and the kernel belong together, so use a new directory." >&2
-        exit 1
-    fi
-done
+if [ -e "$img" ]; then
+    echo "bootstrap-image.sh: $img exists" >&2
+    exit 1
+fi
 
 tmp=$(mktemp -d "$dir/.bootstrap-XXXXXX")
 vm=
@@ -49,8 +46,7 @@ if [ ! -e out/done ]; then
     echo "bootstrap-image.sh: the build failed, see above" >&2
     exit 1
 fi
-chmod 644 out/nixos.img out/Image
+chmod 644 out/nixos.img
 truncate -s '>16G' out/nixos.img # room to grow, takes no space
-mv -n out/Image "$dir/Image"
 mv -n out/nixos.img "$img"
-echo "built $img and $dir/Image"
+echo "built $img"

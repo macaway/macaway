@@ -20,6 +20,10 @@ let
     buildFlags = [ "dmabuf" ];
     installPhase = "install -D dmabuf $out/bin/wulkan-dmabuf-test";
   };
+  # Only the file that `vm` needs.
+  kernelImage = pkgs.runCommand "macaway-kernel-image" { } ''
+    install -Dm444 -t $out ${self.packages.aarch64-linux.kernel}/Image
+  '';
 in
 {
   imports = [ ./macaway/module.nix ];
@@ -36,8 +40,9 @@ in
     nixpkgs.hostPlatform = "aarch64-linux";
     nixpkgs.overlays = [ self.overlays.default ];
 
-    # The host passes the kernel (libkrunfw's, or the flake's `kernel`) and starts
-    # /init on the disk, so there is no kernel, initrd or boot loader here.
+    # `vm` on the host reads the kernel from the current system on the disk, and
+    # starts /init, so there is no initrd or boot loader here.
+    system.systemBuilderCommands = "ln -s ${kernelImage} $out/macaway-kernel";
     boot.kernel.enable = false;
     boot.initrd.enable = false;
     boot.loader.grub.enable = false;
