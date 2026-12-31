@@ -42,7 +42,14 @@ in
 
     # `vm` on the host reads the kernel from the current system on the disk, and
     # starts /init, so there is no initrd or boot loader here.
-    system.systemBuilderCommands = "ln -s ${kernelImage} $out/macaway-kernel";
+    # That script expects /proc and /dev/fd, which an initrd would have made.
+    system.systemBuilderCommands = ''
+      ln -s ${kernelImage} $out/macaway-kernel
+      substituteInPlace $out/init --replace-fail 'export HOME=/root' \
+        '${pkgs.util-linux}/bin/mount -t proc proc /proc
+      ${pkgs.coreutils}/bin/ln -sfn /proc/self/fd /dev/fd
+      export HOME=/root'
+    '';
     boot.kernel.enable = false;
     boot.initrd.enable = false;
     boot.loader.grub.enable = false;
