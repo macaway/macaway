@@ -160,7 +160,8 @@ in
           ];
         }
         ''
-          mkdir -p root/etc root/nix/store root/nix/var/nix/profiles
+          # The kernel and /init mount to /dev and /proc before NixOS creates directories.
+          mkdir -p root/dev root/proc root/etc root/nix/store root/nix/var/nix/profiles
           xargs -I {} cp -a --reflink=auto {} root/nix/store/ < ${closure}/store-paths
           cp ${closure}/registration root/nix-path-registration
           ln -s ${toplevel} root/nix/var/nix/profiles/system-1-link
