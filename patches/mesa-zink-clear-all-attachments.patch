@@ -1,0 +1,46 @@
+zink: move clears to the start of the batch only if all attachments allow it
+
+A clear that no draw has used yet can move to the start of the batch. This was checked for one
+attachment, but the render pass for it clears all attachments of the framebuffer. If another
+one was already in use in the batch, its clear ran before that earlier work instead of after it.
+Blender's Material Preview had green and purple light because of this.
+
+--- a/src/gallium/drivers/zink/zink_clear.c
++++ b/src/gallium/drivers/zink/zink_clear.c
+@@ -675,6 +675,19 @@
+    if (!zink_fb_clear_count(fb_clear))
+       return false;
+    return zink_fb_clear_element_needs_explicit(zink_fb_clear_element(fb_clear, 0));
++}
++
++/* rendering clears all attachments at once, so each of them must allow the reordering */
++static bool
++can_reorder_fb_clears(struct zink_context *ctx)
++{
++   for (unsigned i = 0; i < ctx->fb_state.nr_cbufs; i++) {
++      struct zink_resource *res = zink_resource(ctx->fb_state.cbufs[i].texture);
++      if (res && zink_get_cmdbuf(ctx, NULL, res) != ctx->bs->reordered_cmdbuf)
++         return false;
++   }
++   struct zink_resource *zsbuf = zink_resource(ctx->fb_state.zsbuf.texture);
++   return !zsbuf || zink_get_cmdbuf(ctx, NULL, zsbuf) == ctx->bs->reordered_cmdbuf;
+ }
+ 
+ static void
+@@ -685,7 +698,6 @@
+    if (ctx->in_rp)
+       zink_clear_framebuffer(ctx, BITFIELD_BIT(i));
+    else {
+-      struct zink_resource *res = zink_resource(pres);
+       bool queries_disabled = ctx->queries_disabled;
+       VkCommandBuffer cmdbuf = ctx->bs->cmdbuf;
+       /* slightly different than the u_blitter handling:
+@@ -693,7 +705,7 @@
+        */
+       bool can_reorder = !ctx->render_condition_active &&
+                          !ctx->unordered_blitting &&
+-                         zink_get_cmdbuf(ctx, NULL, res) == ctx->bs->reordered_cmdbuf;
++                         can_reorder_fb_clears(ctx);
+       if (can_reorder) {
+          /* set unordered_blitting but NOT blitting:
+           * let begin_rendering handle layouts

@@ -44,6 +44,7 @@ in
             ../patches/mesa-zink-map-write-keep-contents.patch
             ../patches/mesa-zink-persistent-map-memory.patch
             ../patches/mesa-zink-ordered-copy-barrier.patch
+            ../patches/mesa-zink-clear-all-attachments.patch
             ../patches/mesa-st-compressed-layers.patch
             ../patches/mesa-tc-failed-buffer-map.patch
           ];
