@@ -215,6 +215,7 @@
               ./patches/mesa-kosmickrisp-integer-targets.patch
               ./patches/mesa-kosmickrisp-restore-push-descriptors.patch
               ./patches/mesa-kosmickrisp-out-of-memory.patch
+              ./patches/mesa-kosmickrisp-wrapping-integers.patch
             ];
             mesonFlags = old.mesonFlags ++ [
               "-Dopengl=false"
