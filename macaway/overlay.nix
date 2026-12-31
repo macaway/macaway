@@ -89,8 +89,6 @@ in
     name = "wulkan";
     src = wulkan;
     nativeBuildInputs = kernel.moduleBuildDependencies;
-    # The branch macaway of the fork: builds with Linux 7.4, and runs in this VM.
-    patches = [ ../patches/wulkand.patch ];
     buildPhase = ''
       make -C kmod KDIR=${kernel.dev}/lib/modules/${kernel.modDirVersion}/build
       make -C guest

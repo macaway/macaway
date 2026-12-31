@@ -207,7 +207,7 @@ viewer        # host terminal 3, also in `nix develop`, in the directory where t
 - The Mac stays awake while a program in the guest asks for that, for example a video player.
 - If the VM or `wulkan-host` restarts, the viewer connects again.
 
-The viewer is the SDL client of [weaselway's FreeRDP](https://github.com/weaselway/freerdp) plus `freerdp-macos-viewer.patch`, which draws with Metal. `sdl3-cocoa-relative-cursor.patch` lets SDL show the Mac's own cursor with `/mouse:relative`, and the viewer moves it to the guest's pointer. `sdl3-cocoa-fullscreen-notch.patch` keeps fullscreen below the notch of a MacBook. `viewer` passes its arguments on to it, for example `/w:2560 /h:1440`. If the Mac's screen is in HDR mode, the guest's display supports HDR too. Turn it on in GNOME's Settings under Displays. With `/hdr:always`, it also works on other screens, tone mapped by the viewer.
+The viewer is the SDL client of [our FreeRDP fork](https://github.com/macaway/freerdp), which draws with Metal. The fork is based on [weaselway's](https://github.com/weaselway/freerdp). `sdl3-cocoa-relative-cursor.patch` lets SDL show the Mac's own cursor with `/mouse:relative`, and the viewer moves it to the guest's pointer. `sdl3-cocoa-fullscreen-notch.patch` keeps fullscreen below the notch of a MacBook. `viewer` passes its arguments on to it, for example `/w:2560 /h:1440`. If the Mac's screen is in HDR mode, the guest's display supports HDR too. Turn it on in GNOME's Settings under Displays. With `/hdr:always`, it also works on other screens, tone mapped by the viewer.
 
 The pictures reach the Mac's screen without a copy:
 
@@ -250,7 +250,7 @@ systemctl edit --runtime --stdin macaway-session <<< $'[Service]\nEnvironment=LI
 
 ### How the host works
 
-The host is virglrenderer's Venus renderer (the part of QEMU's virtio-gpu that runs Vulkan commands), from weaselway's fork, plus `virglrenderer-pool.patch`. The patch replaces the fork's Windows code:
+The host is virglrenderer's Venus renderer (the part of QEMU's virtio-gpu that runs Vulkan commands), from [our fork](https://github.com/macaway/virglrenderer). It is based on [weaselway's](https://github.com/weaselway/virglrenderer) and replaces its Windows code:
 
 - Host-visible memory is allocated in the pool and imported with `VK_EXT_external_memory_host`. The guest mmaps the same range of the pool.
 - Other memory is shared between guest processes as opaque file descriptors (`VK_KHR_external_memory_fd`), or on macOS as Metal heaps (`VK_EXT_external_memory_metal`).
@@ -259,13 +259,13 @@ The host is virglrenderer's Venus renderer (the part of QEMU's virtio-gpu that r
 
 `virglrenderer-pipeline-failures.patch` (upstream merge request [!1706](https://gitlab.freedesktop.org/virgl/virglrenderer/-/merge_requests/1706)) drops the draws of a pipeline that the Mac's driver cannot create. Without it, the program loses its GPU device.
 
-The image builds `wulkan.ko` and the daemon `wulkand` for the flake's kernel, patched with `wulkand.patch` for that kernel and for this VM instead of WSL. On boot, the `wulkand` service loads the module and waits for a host on vsock port 6432. Once one connects, `/dev/dri/renderD128` and a virtual display (`card0`) appear. With libkrun's kernel the service is skipped.
+The image builds `wulkan.ko` and the daemon `wulkand` for the flake's kernel, from [our fork](https://github.com/macaway/wulkand), which runs in this VM instead of WSL. On boot, the `wulkand` service loads the module and waits for a host on vsock port 6432. Once one connects, `/dev/dri/renderD128` and a virtual display (`card0`) appear. With libkrun's kernel the service is skipped.
 
 `vm` provides the two things wulkand needs: port 6432 as the socket `vsock-wulkan.sock`, and with `VM_POOL` set, a directory shared with the guest as memory that both sides map (the "pool", a virtiofs DAX window). The pool is at most 4 GiB (`macaway.wulkan.poolSize`), shared by all guest programs. It uses the Mac's memory only for the parts that were used once.
 
 On a Mac, the pool is not a file on the disk (macOS can still swap it out, like all memory): `wulkan-host` creates it as shared memory, and libkrun maps this memory in place of the file in `VM_POOL`, which stays empty (`libkrun-macos-shared-memory.patch`). On Linux, use a directory on a tmpfs, for example `VM_POOL=/dev/shm/pool`.
 
-To update wulkan or the renderer, run `nix flake update wulkan virglrenderer`. The patches may need changes then. `freerdp-macos-viewer.patch`, `virglrenderer-pool.patch`, and `wulkand.patch` are the difference between the branch `macaway` of each fork and the revision in `flake.lock`.
+To update wulkan or the renderer, push to its fork and run `nix flake update wulkan virglrenderer`. `virglrenderer-pipeline-failures.patch` may need changes then.
 
 ## vsock
 
@@ -284,3 +284,7 @@ Host to guest, port 1025:
 socat - VSOCK-LISTEN:1025                 # guest, start first
 socat - UNIX-CONNECT:vsock-guest.sock     # host
 ```
+
+## License
+
+[MIT](LICENSE). The patches in `patches/` have the licenses of the programs that they change, and `module/hello.c` is GPL.

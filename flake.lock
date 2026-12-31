@@ -3,16 +3,15 @@
     "freerdp": {
       "flake": false,
       "locked": {
-        "lastModified": 1798491900,
-        "narHash": "sha256-Go31eTKmQorMf3Qqkxc9lOvjTV8eWlzFRzdXXR8A+pU=",
-        "owner": "weaselway",
+        "lastModified": 1798728139,
+        "narHash": "sha256-jtza0mq87abzddCsqXiBdt2yGOmgQZCR2+7XSXVaC40=",
+        "owner": "macaway",
         "repo": "freerdp",
-        "rev": "034ed73ef35499ffadcada1f4bb2cecdc08236ab",
+        "rev": "f668300e9e4640328cdd597e8dce7a6d82aebe41",
         "type": "github"
       },
       "original": {
-        "owner": "weaselway",
-        "ref": "weaselway/wulkan",
+        "owner": "macaway",
         "repo": "freerdp",
         "type": "github"
       }
@@ -62,15 +61,15 @@
     "virglrenderer": {
       "flake": false,
       "locked": {
-        "lastModified": 1798497870,
-        "narHash": "sha256-Y7gh6KV6oiUGYksq1mgEkuSudABaBP3aoN4vLmlN9lE=",
-        "owner": "weaselway",
+        "lastModified": 1798637820,
+        "narHash": "sha256-MPB+E2bYGiUX1HF5N5kHuURV18OVrMeIZI3Vk0lwR70=",
+        "owner": "macaway",
         "repo": "virglrenderer",
-        "rev": "04142a5f62f3a5df7ec455ac38f2afa961d43296",
+        "rev": "af9c19944ac5ab9e0f028e0588af8dd0e82ba515",
         "type": "github"
       },
       "original": {
-        "owner": "weaselway",
+        "owner": "macaway",
         "repo": "virglrenderer",
         "type": "github"
       }
@@ -78,15 +77,15 @@
     "wulkan": {
       "flake": false,
       "locked": {
-        "lastModified": 1798544451,
-        "narHash": "sha256-pABsKU+sMy59z18RMti0VeLQa6QjU1P3RWnqis4VXNI=",
-        "owner": "weaselway",
+        "lastModified": 1798728025,
+        "narHash": "sha256-SmARWM2rqMoEJjjnCM1ZK4WC0isPuT6VlAMshgmXmdY=",
+        "owner": "macaway",
         "repo": "wulkand",
-        "rev": "08de488c81e918b7d2131a1f1549d98bc70e4e62",
+        "rev": "6e5ae50206829995348c4aac8f07c943a2062e71",
         "type": "github"
       },
       "original": {
-        "owner": "weaselway",
+        "owner": "macaway",
         "repo": "wulkand",
         "type": "github"
       }

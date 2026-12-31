@@ -4,12 +4,12 @@
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
   # Sources of wulkan.ko and its daemon wulkand.
   inputs.wulkan = {
-    url = "github:weaselway/wulkand";
+    url = "github:macaway/wulkand";
     flake = false;
   };
-  # The Venus renderer of wulkan-host, patched with the virglrenderer patches in patches/.
+  # The Venus renderer of wulkan-host.
   inputs.virglrenderer = {
-    url = "github:weaselway/virglrenderer";
+    url = "github:macaway/virglrenderer";
     flake = false;
   };
   inputs.venus-protocol = {
@@ -17,9 +17,9 @@
     flake = false;
   };
 
-  # The viewer for the guest's desktop, patched with freerdp-macos-viewer.patch.
+  # The viewer for the guest's desktop.
   inputs.freerdp = {
-    url = "github:weaselway/freerdp?ref=weaselway/wulkan";
+    url = "github:macaway/freerdp";
     flake = false;
   };
 
@@ -145,10 +145,7 @@
             pkgs.applyPatches {
               name = "virglrenderer-patched";
               src = virglrenderer;
-              patches = [
-                ./patches/virglrenderer-pool.patch
-                ./patches/virglrenderer-pipeline-failures.patch
-              ];
+              patches = [ ./patches/virglrenderer-pipeline-failures.patch ];
             }
           }"
           "VENUS_PROTOCOL=${venus-protocol}"
@@ -270,7 +267,6 @@
       sdl-freerdp = darwin.stdenv.mkDerivation {
         name = "sdl-freerdp";
         src = freerdp;
-        patches = [ ./patches/freerdp-macos-viewer.patch ];
         nativeBuildInputs = [
           darwin.cmake
           darwin.ninja
