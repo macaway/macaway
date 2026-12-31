@@ -1,4 +1,4 @@
-# Builds the guest's disk and kernel, and the programs for the Mac.
+# Checks that the guest's disk and kernel, and the programs for the Mac build.
 name: Build
 
 on:
@@ -25,19 +25,6 @@ jobs:
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v32
       - run: nix build -L .#packages.aarch64-linux.guest
-      # -f follows the links in result/.
-      - run: zstd -6 -T0 -f result/nixos.img -o nixos.img.zst
-      - uses: actions/upload-artifact@v7
-        with:
-          path: nixos.img.zst
-          archive: false
-          retention-days: 14
-      - run: cp -L result/Image Image
-      - uses: actions/upload-artifact@v7
-        with:
-          path: Image
-          archive: false
-          retention-days: 14
       - if: always()
         run: df -h /
 
@@ -47,15 +34,4 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v32
-      - run: nix build -L .#packages.aarch64-darwin.default
-      # The programs only work with the libraries in their /nix/store paths, so export all of these.
-      - name: Export the programs
-        run: |
-          set -o pipefail
-          nix path-info -r ./result | xargs nix-store --export |
-            nix run --inputs-from . nixpkgs#zstd -- -6 -T0 -o macaway-mac.nix.zst
-      - uses: actions/upload-artifact@v7
-        with:
-          path: macaway-mac.nix.zst
-          archive: false
-          retention-days: 14
+      - run: nix build -L .#default .#bootstrap-image
