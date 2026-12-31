@@ -161,10 +161,15 @@ def main():
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("config", nargs="?", help="JSON file with the settings, see macaway.json")
     group.add_argument("--share-usb", nargs="+", help=argparse.SUPPRESS)
+    parser.add_argument("--kernel", metavar="FILE", help="start this kernel instead of the one on the disk")
     args = parser.parse_args()
     if args.share_usb:
         return share_usb(args.share_usb)
     config = read_config(args.config)
+    if args.kernel:
+        if not os.path.isfile(args.kernel):
+            sys.exit(f"{args.kernel}: no such file")
+        os.environ["VM_KERNEL"] = os.path.abspath(args.kernel)
     os.chdir(os.path.dirname(os.path.abspath(args.config)))
     return run(config)
 

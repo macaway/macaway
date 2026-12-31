@@ -103,6 +103,7 @@ Memory that the guest frees goes back to macOS within about 20 seconds: a virtio
 - With USB devices, it asks for your `sudo` password once, at the start. A device can be plugged in later, or again.
 - To see the desktop, run `result/bin/viewer` in the directory of the VM once `macaway` says that the VM is up. Closing the viewer leaves the VM running.
 - Ctrl-C shuts the VM down, a second Ctrl-C kills it.
+- `macaway --kernel FILE macaway.json` starts another kernel than the one on the disk, to repair a VM whose new kernel does not boot. Save a kernel that works while the VM runs: `result/bin/vm-shell cat /run/booted-system/macaway-kernel/Image > good-kernel`. After you started it, go back to the last system with `nixos-rebuild switch --rollback` in the VM, and restart without `--kernel`. If the graphics module on the disk does not fit the kernel, the kernel refuses it, and there is no desktop, but `vm-shell` works. For `vm` and `vm-shell`, set `VM_KERNEL=FILE`.
 - It runs `vm --no-terminal`, which drops the output of the VM's console. To see why a VM does not boot, start it with `make run`, as above.
 
 `vm` starts gvproxy and stops it when the VM ends. Its log is `$TMPDIR/vm-gvproxy.log`.
