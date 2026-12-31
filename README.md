@@ -67,7 +67,9 @@ result/bin/macaway macaway.json    # or without the first step: nix run . -- mac
 
 They need no `nix develop`, and work with the VM in the current directory. After you change their source, run `nix build` again. On Linux, the same package has all but `macaway` and `viewer`.
 
-The GitHub workflow `.github/workflows/build.yml` builds the disk, the kernel and the Mac programs for each push to `main`, to check that they build. It keeps no files.
+The GitHub workflow `.github/workflows/build.yml` builds the disk, the kernel and the Mac programs for each push to `main`, to check that they build. It keeps no files, and starts no VM, because GitHub's runners cannot do that.
+
+`make test-mac` checks on a Mac that the VM works: it builds a fresh disk, boots it with `macaway`, and checks that GNOME starts and that OpenGL uses the Mac's GPU. The disk build takes about 20 minutes and 25 GB of free space. `make test-mac DISK=nixos.img` tests a copy of an existing disk instead, in less than a minute. The copy takes no space, and the disk itself does not change.
 
 `nix develop` and `make run` also work on a Mac, with the memory for wulkan as a variable:
 
@@ -83,7 +85,7 @@ libkrun handles up to 16 disk requests at the same time (`libkrun-parallel-disk-
 
 Memory that the guest frees goes back to macOS within about 20 seconds: a virtio balloon device reports free blocks of 4 MiB, and libkrun replaces them with fresh memory. Files that the guest read stay in its cache, which counts as used, until a program needs the memory. To give that back as well, run `echo 3 > /proc/sys/vm/drop_caches` in the guest as root. After many small files are deleted, part of the memory stays in use, because few whole blocks are free. `--memory` is still the most that the guest can use.
 
-`nix develop .#kernel` and `make test` are Linux-only so far.
+`nix develop .#kernel` and `make test` are Linux-only so far. `make test-mac` is the test for a Mac.
 
 ### macaway
 

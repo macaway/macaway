@@ -31,4 +31,8 @@ run: all
 test: vm vm-usb usb-test-microphone
 	./test.sh
 
-.PHONY: all run test
+# On a Mac, also outside `nix develop`. DISK=nixos.img tests a copy of that disk.
+test-mac:
+	./test-mac.sh $(DISK)
+
+.PHONY: all run test test-mac
