@@ -214,7 +214,7 @@ viewer        # host terminal 3, also in `nix develop`, in the directory where t
 - While the mouse is in the window, the guest gets all shortcuts, also Command+Tab and those of Mission Control. The hot corners of the Mac still work. With `viewer /f /mouse:relative`, the mouse stays in the guest, and the hot corners no longer react. The guest then gets the mouse's raw motion, without the acceleration of macOS. GNOME's own acceleration still applies until you run `gsettings set org.gnome.desktop.peripherals.mouse accel-profile flat` in the guest.
 - In fullscreen, trackpad gestures with three or more fingers go to the guest: up opens GNOME's overview, and left or right changes the workspace. Meanwhile, the Mac's own gestures, its Dock, and its menu bar are off. To get them back, release the keyboard with right Command, right Shift, and G. `viewer -sdl-touchpad-gestures` leaves the gestures to the Mac.
 - `viewer /f +sdl-touchpad-raw` sends every finger on the trackpad to the guest, so GNOME also moves the pointer and scrolls. This includes `/mouse:relative`.
-- The clipboard and sound work in both systems. The guest gets the Mac's microphone with `viewer /microphone`. To turn off both sound and microphone, set `macaway.audio.enable = false;` in `/etc/nixos/configuration.nix`.
+- The clipboard and sound work in both systems. The guest gets the Mac's microphone with `viewer /microphone`. To turn one of them off for the guest, set `macaway.forwardSound = false;` or `macaway.forwardMicrophone = false;` in `/etc/nixos/configuration.nix`.
 - The Mac stays awake while a program in the guest asks for that, for example a video player.
 - If the VM or `wulkan-host` restarts, the viewer connects again.
 
