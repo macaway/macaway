@@ -11,7 +11,7 @@
 #include "clipboard.h"
 #include "input.h"
 #include "screens-wayland.h"
-#include "wwdisplay.h"
+#include "mwdisplay.h"
 
 #include <errno.h>
 #include <string.h>
@@ -94,9 +94,9 @@ struct peer_context {
 
     /* MS-RDPEDISP: the client says what size its windows have. */
     DispServerContext *disp;
-    /* Weaselway::Display: and what refresh rate their monitors have. */
-    HANDLE wwdisplay;
-    /* The WWDISPLAY_INHIBIT_* flags the client holds. */
+    /* Macaway::Display: and what refresh rate their monitors have. */
+    HANDLE mwdisplay;
+    /* The MWDISPLAY_INHIBIT_* flags the client holds. */
     uint32_t inhibit_sent;
     /* The client draws the cursor where CURSOR_POSITION puts it. */
     bool client_draws_cursor;
@@ -196,7 +196,7 @@ struct rdp_server {
     gint64 wanted_deadline;
     bool layout_request_pending;
 
-    /* WWDISPLAY_INHIBIT_* flags, for the client to hold. */
+    /* MWDISPLAY_INHIBIT_* flags, for the client to hold. */
     uint32_t inhibit;
 };
 

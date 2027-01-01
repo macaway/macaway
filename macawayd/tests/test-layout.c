@@ -1,5 +1,5 @@
 /*
- * The monitor layout math and the Weaselway::Display parser, which need
+ * The monitor layout math and the Macaway::Display parser, which need
  * nothing to run. `make check` runs it.
  */
 
@@ -8,7 +8,7 @@
 #include <string.h>
 
 #include "layout.h"
-#include "wwdisplay.h"
+#include "mwdisplay.h"
 
 static void
 test_normalize(void)
@@ -94,7 +94,7 @@ test_map_point(void)
 }
 
 static void
-test_wwdisplay(void)
+test_mwdisplay(void)
 {
     const uint8_t refresh[] = { 1, 0, 2, 0, 0xa0, 0xea, 0x02, 0x00 }; /* 191 Hz, monitor 2 */
     const uint8_t timing[] = { 2, 0, 1, 0, 60, 0, 0, 0, 0x18, 0xfc, 0xff, 0xff };
@@ -109,50 +109,50 @@ test_wwdisplay(void)
                             0x58, 0x02, 0, 0, 5, 0, 0, 0, 0x48, 0x8a, 0x08, 0x39,
                             0x34, 0x21, 0xaa, 0x9b, 0x96, 0x19, 0xfc, 0x08,
                             0x13, 0x3d, 0x42, 0x40 };
-    struct wwdisplay_pdu pdu;
+    struct mwdisplay_pdu pdu;
 
-    assert(wwdisplay_parse(hdr, sizeof(hdr), &pdu));
-    assert(pdu.type == WWDISPLAY_PDU_HDR_INFO && pdu.monitor == 1);
-    assert(pdu.hdr_flags == WWDISPLAY_HDR_ON && pdu.sdr_white == 240);
+    assert(mwdisplay_parse(hdr, sizeof(hdr), &pdu));
+    assert(pdu.type == MWDISPLAY_PDU_HDR_INFO && pdu.monitor == 1);
+    assert(pdu.hdr_flags == MWDISPLAY_HDR_ON && pdu.sdr_white == 240);
     assert(pdu.max_luminance == 1000 && pdu.max_full_frame == 600 && pdu.min_luminance == 5);
     assert(pdu.primaries[0] == 35400 && pdu.primaries[1] == 14600); /* 0.708, 0.292 */
     assert(pdu.primaries[6] == 15635 && pdu.primaries[7] == 16450); /* 0.3127, 0.329 */
-    assert(!wwdisplay_parse(hdr, 36, &pdu));
+    assert(!mwdisplay_parse(hdr, 36, &pdu));
 
-    assert(wwdisplay_parse(caps, sizeof(caps), &pdu));
-    assert(pdu.type == WWDISPLAY_PDU_VAIL_CAPS && pdu.vail_flags == WWDISPLAY_VAIL_ACTIVE);
-    assert(wwdisplay_parse(ack, sizeof(ack), &pdu));
-    assert(pdu.type == WWDISPLAY_PDU_VAIL_ACK && pdu.monitor == 3);
+    assert(mwdisplay_parse(caps, sizeof(caps), &pdu));
+    assert(pdu.type == MWDISPLAY_PDU_VAIL_CAPS && pdu.vail_flags == MWDISPLAY_VAIL_ACTIVE);
+    assert(mwdisplay_parse(ack, sizeof(ack), &pdu));
+    assert(pdu.type == MWDISPLAY_PDU_VAIL_ACK && pdu.monitor == 3);
     assert(pdu.present_id == 0x10000002aull && pdu.status == 5);
-    assert(!wwdisplay_parse(ack, 12, &pdu));
-    assert(!wwdisplay_parse(caps, 4, &pdu));
-    assert(wwdisplay_parse(refresh, sizeof(refresh), &pdu));
-    assert(pdu.type == WWDISPLAY_PDU_REFRESH_RATE && pdu.monitor == 2);
+    assert(!mwdisplay_parse(ack, 12, &pdu));
+    assert(!mwdisplay_parse(caps, 4, &pdu));
+    assert(mwdisplay_parse(refresh, sizeof(refresh), &pdu));
+    assert(pdu.type == MWDISPLAY_PDU_REFRESH_RATE && pdu.monitor == 2);
     assert(pdu.refresh_mhz == 191136);
 
-    assert(wwdisplay_parse(timing, sizeof(timing), &pdu));
-    assert(pdu.type == WWDISPLAY_PDU_PRESENT_TIMING && pdu.monitor == 1);
+    assert(mwdisplay_parse(timing, sizeof(timing), &pdu));
+    assert(pdu.type == MWDISPLAY_PDU_PRESENT_TIMING && pdu.monitor == 1);
     assert(pdu.frames == 60 && pdu.slack_us == -1000);
 
-    assert(wwdisplay_parse(unknown, sizeof(unknown), &pdu));
+    assert(mwdisplay_parse(unknown, sizeof(unknown), &pdu));
     assert(pdu.type == 99);
 
-    assert(wwdisplay_parse(period, sizeof(period), &pdu));
-    assert(pdu.type == WWDISPLAY_PDU_VBLANK_PERIOD && pdu.monitor == 1);
+    assert(mwdisplay_parse(period, sizeof(period), &pdu));
+    assert(pdu.type == MWDISPLAY_PDU_VBLANK_PERIOD && pdu.monitor == 1);
     assert(pdu.period_ns == 8333333);
-    assert(!wwdisplay_parse(period, 7, &pdu));
+    assert(!mwdisplay_parse(period, 7, &pdu));
 
-    assert(wwdisplay_parse(cursor, sizeof(cursor), &pdu));
-    assert(pdu.type == WWDISPLAY_PDU_CURSOR_CAPS && pdu.cursor_flags == WWDISPLAY_CURSOR_DRAWN);
-    assert(!wwdisplay_parse(cursor, 7, &pdu));
+    assert(mwdisplay_parse(cursor, sizeof(cursor), &pdu));
+    assert(pdu.type == MWDISPLAY_PDU_CURSOR_CAPS && pdu.cursor_flags == MWDISPLAY_CURSOR_DRAWN);
+    assert(!mwdisplay_parse(cursor, 7, &pdu));
 
-    assert(!wwdisplay_parse(refresh, 3, &pdu));
-    assert(!wwdisplay_parse(refresh, 7, &pdu));
-    assert(!wwdisplay_parse(timing, 8, &pdu));
+    assert(!mwdisplay_parse(refresh, 3, &pdu));
+    assert(!mwdisplay_parse(refresh, 7, &pdu));
+    assert(!mwdisplay_parse(timing, 8, &pdu));
 }
 
 static void
-test_wwdisplay_write(void)
+test_mwdisplay_write(void)
 {
     const uint8_t inhibit[] = { 3, 0, 0, 0, 3, 0, 0, 0 };
     const uint8_t host[] = { 13, 0, 1, 0, 0x2a, 0, 0, 0, 1, 0, 0, 0, 0x2c, 1, 0, 0,
@@ -161,16 +161,16 @@ test_wwdisplay_write(void)
     const uint8_t cursor_caps[] = { 10, 0, 0, 0, 1, 0, 0, 0 };
     const uint8_t position[] = { 11, 0, 1, 0, 0x2c, 1, 0, 0, 0xfe, 0xff, 0xff, 0xff,
                                  1, 0, 0, 0 };
-    uint8_t buf[WWDISPLAY_MAX_PDU];
+    uint8_t buf[MWDISPLAY_MAX_PDU];
 
-    assert(wwdisplay_inhibit(buf, 3) == sizeof(inhibit));
+    assert(mwdisplay_inhibit(buf, 3) == sizeof(inhibit));
     assert(!memcmp(buf, inhibit, sizeof(inhibit)));
-    assert(wwdisplay_host_present(buf, 1, 0x10000002aull, 300, 2880, 1800, 64, 256, 128, 64, 9,
+    assert(mwdisplay_host_present(buf, 1, 0x10000002aull, 300, 2880, 1800, 64, 256, 128, 64, 9,
                                   2) == sizeof(host));
     assert(!memcmp(buf, host, sizeof(host)));
-    assert(wwdisplay_cursor_caps(buf, WWDISPLAY_CURSOR_DRAWN) == sizeof(cursor_caps));
+    assert(mwdisplay_cursor_caps(buf, MWDISPLAY_CURSOR_DRAWN) == sizeof(cursor_caps));
     assert(!memcmp(buf, cursor_caps, sizeof(cursor_caps)));
-    assert(wwdisplay_cursor_position(buf, 1, 300, -2, WWDISPLAY_CURSOR_FRAME_FOLLOWS) ==
+    assert(mwdisplay_cursor_position(buf, 1, 300, -2, MWDISPLAY_CURSOR_FRAME_FOLLOWS) ==
            sizeof(position));
     assert(!memcmp(buf, position, sizeof(position)));
 }
@@ -181,8 +181,8 @@ main(void)
     test_normalize();
     test_monitor_at();
     test_map_point();
-    test_wwdisplay();
-    test_wwdisplay_write();
+    test_mwdisplay();
+    test_mwdisplay_write();
     printf("test-layout: ok\n");
     return 0;
 }

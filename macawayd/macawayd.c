@@ -1,7 +1,6 @@
 /*
- * macawayd: the userspace half of wulkan's virtual display, from weaselway
- * (https://github.com/weaselway/weaselway), cut down to frames that are
- * textures of wulkan-host's.
+ * macawayd: the userspace half of wulkan's virtual display, for
+ * frames that are textures of wulkan-host's.
  *
  * The compositor scans out to wulkan's KMS node. This waits for its commits
  * and tells the viewer which texture is on the screen (rdp.c); the viewer opens

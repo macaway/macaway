@@ -8,7 +8,7 @@
 #include <gio/gio.h>
 
 #include "bus-watch.h"
-#include "wwdisplay.h"
+#include "mwdisplay.h"
 
 /* gnome-session's GsmInhibitorFlag. */
 #define GSM_INHIBITOR_FLAG_SUSPEND 4
@@ -58,14 +58,14 @@ update(struct inhibit *inhibit)
     for (int i = 0; i < N_SOURCES; i++) {
         /* An idle desktop is what suspends after a while. */
         if (inhibit->sources[i].idle)
-            flags |= WWDISPLAY_INHIBIT_SYSTEM | WWDISPLAY_INHIBIT_DISPLAY;
+            flags |= MWDISPLAY_INHIBIT_SYSTEM | MWDISPLAY_INHIBIT_DISPLAY;
         if (inhibit->sources[i].sleep)
-            flags |= WWDISPLAY_INHIBIT_SYSTEM;
+            flags |= MWDISPLAY_INHIBIT_SYSTEM;
     }
     if (flags == inhibit->flags)
         return;
 
-    g_message("%s", flags & WWDISPLAY_INHIBIT_DISPLAY
+    g_message("%s", flags & MWDISPLAY_INHIBIT_DISPLAY
                          ? "the session asks to keep the client awake and the display on"
                      : flags ? "the session asks to keep the client awake"
                              : "the session no longer asks to keep the client awake");

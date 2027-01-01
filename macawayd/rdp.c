@@ -195,10 +195,10 @@ request_connect_layout(struct peer_context *peer_ctx)
 /* The client's refresh rates                                         */
 /* ------------------------------------------------------------------ */
 
-/* Weaselway::Display, see wwdisplay.h. A client without the channel refuses
+/* Macaway::Display, see mwdisplay.h. A client without the channel refuses
  * it, and the screens keep wulkan's default rate. */
 static void
-setup_wwdisplay(struct peer_context *peer_ctx)
+setup_mwdisplay(struct peer_context *peer_ctx)
 {
     DWORD *session_id = NULL;
     DWORD bytes = 0;
@@ -207,25 +207,25 @@ setup_wwdisplay(struct peer_context *peer_ctx)
                                      (LPSTR *)&session_id, &bytes) ||
         !session_id)
         return;
-    peer_ctx->wwdisplay =
-        WTSVirtualChannelOpenEx(*session_id, WWDISPLAY_DVC_CHANNEL_NAME, WTS_CHANNEL_OPTION_DYNAMIC);
+    peer_ctx->mwdisplay =
+        WTSVirtualChannelOpenEx(*session_id, MWDISPLAY_DVC_CHANNEL_NAME, WTS_CHANNEL_OPTION_DYNAMIC);
     WTSFreeMemory(session_id);
 }
 
 /* Once the client has opened the channel, and after every change. A client
  * that refused it gets nothing. */
 static void
-wwdisplay_send_inhibit(struct peer_context *peer_ctx)
+mwdisplay_send_inhibit(struct peer_context *peer_ctx)
 {
     uint32_t flags = peer_ctx->server->inhibit;
-    uint8_t pdu[WWDISPLAY_MAX_PDU];
-    size_t length = wwdisplay_inhibit(pdu, flags);
+    uint8_t pdu[MWDISPLAY_MAX_PDU];
+    size_t length = mwdisplay_inhibit(pdu, flags);
     BOOL *ready = NULL;
     DWORD bytes = 0;
     bool open;
 
     if (flags == peer_ctx->inhibit_sent ||
-        !WTSVirtualChannelQuery(peer_ctx->wwdisplay, WTSVirtualChannelReady, (void **)&ready,
+        !WTSVirtualChannelQuery(peer_ctx->mwdisplay, WTSVirtualChannelReady, (void **)&ready,
                                 &bytes))
         return;
     open = ready && *ready;
@@ -233,8 +233,8 @@ wwdisplay_send_inhibit(struct peer_context *peer_ctx)
     if (!open)
         return;
 
-    if (!WTSVirtualChannelWrite(peer_ctx->wwdisplay, (PCHAR)pdu, (ULONG)length, NULL)) {
-        g_warning("Weaselway::Display: cannot send the inhibit flags");
+    if (!WTSVirtualChannelWrite(peer_ctx->mwdisplay, (PCHAR)pdu, (ULONG)length, NULL)) {
+        g_warning("Macaway::Display: cannot send the inhibit flags");
         return;
     }
     peer_ctx->inhibit_sent = flags;
@@ -244,55 +244,55 @@ wwdisplay_send_inhibit(struct peer_context *peer_ctx)
 /* The PDUs arrive whole, on the main loop, when the channel manager is
  * pumped; this takes whatever came. */
 static void
-wwdisplay_dispatch(struct peer_context *peer_ctx)
+mwdisplay_dispatch(struct peer_context *peer_ctx)
 {
     struct rdp_server *server = peer_ctx->server;
-    uint8_t data[WWDISPLAY_MAX_PDU];
+    uint8_t data[MWDISPLAY_MAX_PDU];
     ULONG length;
 
-    if (!peer_ctx->wwdisplay)
+    if (!peer_ctx->mwdisplay)
         return;
 
-    wwdisplay_send_inhibit(peer_ctx);
+    mwdisplay_send_inhibit(peer_ctx);
 
-    while (WTSVirtualChannelRead(peer_ctx->wwdisplay, 0, NULL, 0, &length)) {
-        struct wwdisplay_pdu pdu;
+    while (WTSVirtualChannelRead(peer_ctx->mwdisplay, 0, NULL, 0, &length)) {
+        struct mwdisplay_pdu pdu;
         struct server_output *out;
         ULONG got = 0;
 
         if (length > sizeof(data)) {
-            g_warning("Weaselway::Display: dropping a %lu byte PDU", (unsigned long)length);
+            g_warning("Macaway::Display: dropping a %lu byte PDU", (unsigned long)length);
             while (length > 0 &&
-                   WTSVirtualChannelRead(peer_ctx->wwdisplay, 0, (PCHAR)data, sizeof(data), &got) &&
+                   WTSVirtualChannelRead(peer_ctx->mwdisplay, 0, (PCHAR)data, sizeof(data), &got) &&
                    got > 0)
                 length -= MIN(length, got);
             continue;
         }
-        if (!WTSVirtualChannelRead(peer_ctx->wwdisplay, 0, (PCHAR)data, sizeof(data), &got))
+        if (!WTSVirtualChannelRead(peer_ctx->mwdisplay, 0, (PCHAR)data, sizeof(data), &got))
             break;
 
-        if (!wwdisplay_parse(data, got, &pdu)) {
-            g_warning("Weaselway::Display: dropping a malformed %lu byte PDU", (unsigned long)got);
+        if (!mwdisplay_parse(data, got, &pdu)) {
+            g_warning("Macaway::Display: dropping a malformed %lu byte PDU", (unsigned long)got);
             continue;
         }
         if (pdu.monitor >= RDP_MAX_OUTPUTS)
             continue;
         out = &server->outputs[pdu.monitor];
 
-        if (pdu.type == WWDISPLAY_PDU_PRESENT_TIMING) {
+        if (pdu.type == MWDISPLAY_PDU_PRESENT_TIMING) {
             out->present_timing_frames = pdu.frames;
             out->present_timing_slack_us = pdu.slack_us;
             out->present_timing_pending = true;
             continue;
         }
-        if (pdu.type == WWDISPLAY_PDU_VBLANK_PERIOD) {
+        if (pdu.type == MWDISPLAY_PDU_VBLANK_PERIOD) {
             out->vblank_period_ns = pdu.period_ns;
             out->vblank_period_pending = true;
             continue;
         }
-        if (pdu.type == WWDISPLAY_PDU_VAIL_CAPS) {
-            bool takes = (pdu.vail_flags & WWDISPLAY_VAIL_ACTIVE) &&
-                         (pdu.vail_flags & WWDISPLAY_VAIL_HOST);
+        if (pdu.type == MWDISPLAY_PDU_VAIL_CAPS) {
+            bool takes = (pdu.vail_flags & MWDISPLAY_VAIL_ACTIVE) &&
+                         (pdu.vail_flags & MWDISPLAY_VAIL_HOST);
 
             if (!takes) {
                 peer_fail(peer_ctx, "it cannot open wulkan-host's textures");
@@ -306,7 +306,7 @@ wwdisplay_dispatch(struct peer_context *peer_ctx)
             }
             continue;
         }
-        if (pdu.type == WWDISPLAY_PDU_VAIL_ACK) {
+        if (pdu.type == MWDISPLAY_PDU_VAIL_ACK) {
             /* The compositor may have freed it, and the next is fine. */
             if (pdu.status)
                 g_warning("output %u: the client could not show a texture of wulkan-host",
@@ -315,14 +315,14 @@ wwdisplay_dispatch(struct peer_context *peer_ctx)
                 peer_ctx->inflight[pdu.monitor] = 0;
             continue;
         }
-        if (pdu.type == WWDISPLAY_PDU_CURSOR_CAPS) {
-            uint8_t reply[WWDISPLAY_MAX_PDU];
-            uint32_t taken = pdu.cursor_flags & WWDISPLAY_CURSOR_DRAWN;
-            size_t reply_length = wwdisplay_cursor_caps(reply, taken);
+        if (pdu.type == MWDISPLAY_PDU_CURSOR_CAPS) {
+            uint8_t reply[MWDISPLAY_MAX_PDU];
+            uint32_t taken = pdu.cursor_flags & MWDISPLAY_CURSOR_DRAWN;
+            size_t reply_length = mwdisplay_cursor_caps(reply, taken);
 
-            if (!WTSVirtualChannelWrite(peer_ctx->wwdisplay, (PCHAR)reply, (ULONG)reply_length,
+            if (!WTSVirtualChannelWrite(peer_ctx->mwdisplay, (PCHAR)reply, (ULONG)reply_length,
                                         NULL)) {
-                g_warning("Weaselway::Display: cannot answer the cursor caps");
+                g_warning("Macaway::Display: cannot answer the cursor caps");
                 continue;
             }
             flush_channels(peer_ctx);
@@ -333,10 +333,10 @@ wwdisplay_dispatch(struct peer_context *peer_ctx)
             peer_send_cursor_position(peer_ctx, false);
             continue;
         }
-        if (pdu.type == WWDISPLAY_PDU_HDR_INFO) {
+        if (pdu.type == MWDISPLAY_PDU_HDR_INFO) {
             struct hdr_info hdr = { 0 };
 
-            if (pdu.hdr_flags & WWDISPLAY_HDR_ON) {
+            if (pdu.hdr_flags & MWDISPLAY_HDR_ON) {
                 hdr = (struct hdr_info){
                     .flags = pdu.hdr_flags,
                     .sdr_white = pdu.sdr_white,
@@ -365,11 +365,11 @@ wwdisplay_dispatch(struct peer_context *peer_ctx)
             continue;
         }
         /* Unknown types are for a newer client. */
-        if (pdu.type != WWDISPLAY_PDU_REFRESH_RATE)
+        if (pdu.type != MWDISPLAY_PDU_REFRESH_RATE)
             continue;
         /* The driver's range. */
         if (pdu.refresh_mhz < 1000 || pdu.refresh_mhz > 1000000) {
-            g_warning("Weaselway::Display: ignoring a refresh rate of %u mHz", pdu.refresh_mhz);
+            g_warning("Macaway::Display: ignoring a refresh rate of %u mHz", pdu.refresh_mhz);
             continue;
         }
         if (pdu.refresh_mhz == out->refresh_mhz)
@@ -523,7 +523,7 @@ peer_finish_activation(freerdp_peer *client)
 
     setup_disp(peer_ctx);
     /* The first frame goes out once the client has sent VAIL_CAPS on it. */
-    setup_wwdisplay(peer_ctx);
+    setup_mwdisplay(peer_ctx);
     peer_ctx->caps_deadline = g_get_monotonic_time() + MS(CAPS_TIMEOUT_MS);
     /* Without sound if either fails. */
     if (!peer_ctx->server->config.no_sound)
@@ -582,7 +582,7 @@ on_peer_activate(freerdp_peer *client)
     if (!peer_ctx->vcm)
         return FALSE;
 
-    /* Weaselway::Display is a dynamic virtual channel, so drdynvc has to be up first.
+    /* Macaway::Display is a dynamic virtual channel, so drdynvc has to be up first.
      * The channel manager opens and closes drdynvc itself; FreeRDP's
      * drdynvc server context would only leak its StopEvent on every session. */
     if (!WTSVirtualChannelManagerIsChannelJoined(peer_ctx->vcm, DRDYNVC_SVC_CHANNEL_NAME)) {
@@ -720,9 +720,9 @@ peer_context_free(freerdp_peer *client, rdpContext *context)
         peer_ctx->disp = NULL;
     }
 
-    if (peer_ctx->wwdisplay) {
-        WTSVirtualChannelClose(peer_ctx->wwdisplay);
-        peer_ctx->wwdisplay = NULL;
+    if (peer_ctx->mwdisplay) {
+        WTSVirtualChannelClose(peer_ctx->mwdisplay);
+        peer_ctx->mwdisplay = NULL;
     }
 
     if (peer_ctx->rdpei) {
@@ -740,27 +740,27 @@ peer_context_free(freerdp_peer *client, rdpContext *context)
     g_mutex_clear(&peer_ctx->vcm_drain_lock);
 }
 
-/* Self-signed, RSA-2048, CN weaselwayd, valid until 2126. Its private key was
+/* Self-signed, RSA-2048, CN macawayd, valid until 2126. Its private key was
  * thrown away: nothing encrypts with it, see peer_init. */
 static const char server_cert_pem[] =
     "-----BEGIN CERTIFICATE-----\n"
-    "MIIDDTCCAfWgAwIBAgIUH3pkFcBHRWQed/RUaLcDCgTpjywwDQYJKoZIhvcNAQEL\n"
-    "BQAwFTETMBEGA1UEAwwKd2Vhc2Vsd2F5ZDAgFw0yNjExMjEwODMyNDBaGA8yMTI2\n"
-    "MTAyODA4MzI0MFowFTETMBEGA1UEAwwKd2Vhc2Vsd2F5ZDCCASIwDQYJKoZIhvcN\n"
-    "AQEBBQADggEPADCCAQoCggEBALOBb2cIHuBToeVk+6kIbo2Ml3AthSB0xmyFkBay\n"
-    "9Yi+ztDd97lx+YAlSZ5YU2k/TzvZiSnNaG6Vj8CGczg62iMg2L1+GN7u98Y50/yn\n"
-    "Ss6hzDRi0lDYLcookZtJOjYYKWIgbZ7iRFmCoXDHJPWX6vMw3VIUgrwu2Nm0ripI\n"
-    "BL+lyzijT0Afsy1q6Hrdx27sfUnHqC3Gn7DfEcu+Wl2J2cRid2KJYpqbsap7/sP2\n"
-    "PlVUboDLInZ0TvkJGwAQD6ddsVu3ADL9NQIrrkj1cleCAdWmwQJ6an+2Q/14OyvG\n"
-    "vO/aUWU38fr6H/g3brEnMkeUqUkwoTyg6RRidEUD08vmZbUCAwEAAaNTMFEwHQYD\n"
-    "VR0OBBYEFM3XVbWGyO7WO2KdcDNqjIRY3SGRMB8GA1UdIwQYMBaAFM3XVbWGyO7W\n"
-    "O2KdcDNqjIRY3SGRMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggEB\n"
-    "AIqv5+iLWmrNzt1CxFGnPHGpEvA68Ub+mfi4R71EmRW9bGd/SMmoD1qP+kksGKUv\n"
-    "X8nW8mwUHZheZgrfPz2eZprAsrQUfAe5rdL4ij5QZdtbvE7SKTuNKXM1cFwzEQPh\n"
-    "Cp1L1NAbe2JOw0lnkyuXvB2+LgCrN7TVgEMkfAKj+7ZNYWzINkYTxdaBgmcFauKZ\n"
-    "3lQTvBBxdj1xEtHT1WAgBUUbs3C6Xmofad5hsDKcCYSb+uQQljg5vyR2Wfc4xgRC\n"
-    "Qg66YwUxS2Hyc75YMtgZLdZxi4WiwB0ZMY5Zoie5y1B1ueoV1tTgidN7jpeFshr7\n"
-    "1Bmhij6E216pf+Y0oux4YhY=\n"
+    "MIIDCTCCAfGgAwIBAgIUEQKGLqjeZjnLTCVOwEvKbDuka4AwDQYJKoZIhvcNAQEL\n"
+    "BQAwEzERMA8GA1UEAwwIbWFjYXdheWQwIBcNMjcwMTAxMTc1MzMyWhgPMjEyNjEy\n"
+    "MDgxNzUzMzJaMBMxETAPBgNVBAMMCG1hY2F3YXlkMIIBIjANBgkqhkiG9w0BAQEF\n"
+    "AAOCAQ8AMIIBCgKCAQEAkZmut3CaOc8N+jxmO2p6BwqqrQkb16G5NXphqV69uWKA\n"
+    "k+zhHOQZhezluoPVJS+qdezrQnTulotAFz7RjQ91u8b3L3JBDYdW2wS9eW787jM4\n"
+    "Mj68SnYVOp1AECzZowGEy3hy09W3S0UrFG137MV2cBwqSnz5HeQGjzkijgYWM3xK\n"
+    "CBjFGLl0Q7KL9vm00WZkhJ4PA0DGsTO7jZ96Gk4HMlDcw7Sl/2XMM6fO+Aq8VBrO\n"
+    "/r0HNZJGUmAEiPSXjqyFJ8OaURekZuBh1aKj7/tYzZaYHpAv4lDwp6b0x/hupSTv\n"
+    "nftKZuaQlHLcw91xrXjRv6WkMdB2itLC9QUjr42XAQIDAQABo1MwUTAdBgNVHQ4E\n"
+    "FgQUokGztBJHY5NfVHBgjvtd3bY5jd0wHwYDVR0jBBgwFoAUokGztBJHY5NfVHBg\n"
+    "jvtd3bY5jd0wDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEADPvM\n"
+    "+Gvyn6dV695pjYJUX0P6ouMvsQUSNMbCJErBNTLvVopLX1ZF/WoCg7NVtLayZw2U\n"
+    "pxN/D38vqk2HVgocfUpkWflDqfP4nJfOU+/hOYeMwhH+GftHZNwZSLugCWsJa/FB\n"
+    "uqcVJSs9yvsjTmkyTkIoolNjfusZlAvd04GOK71oOP45Jm/7Hq1MXvvxXDqlFnwf\n"
+    "aT2vovy9GfOzRA+HuuKESFUpje2Hs/9+tQyzO36URO/O+xDNNo/neBifd1ge3HZw\n"
+    "9ghDa9tERTfJaX7WlzjM9Ugg2brjMTy/W9BzomxFKlJKP5T9k7Yy8zzkxvWE03Hp\n"
+    "Cd77fzhpSHa7XIIdsA==\n"
     "-----END CERTIFICATE-----\n";
 
 static bool
@@ -1046,7 +1046,7 @@ rdp_source_dispatch(GSource *source, GSourceFunc callback, gpointer user_data)
             alive = peer_drdynvc_wait(peer_ctx);
         if (alive) {
             disp_dispatch(peer_ctx);
-            wwdisplay_dispatch(peer_ctx);
+            mwdisplay_dispatch(peer_ctx);
             if (peer_ctx->caps_deadline && g_get_monotonic_time() >= peer_ctx->caps_deadline)
                 peer_fail(peer_ctx, "it did not say that it can open wulkan-host's textures");
             alive = !peer_ctx->failed;
@@ -1231,7 +1231,7 @@ bool
 rdp_server_hdr_info(struct rdp_server *server, int output, struct hdr_info *info)
 {
     *info = server->outputs[output].hdr;
-    return info->flags & WWDISPLAY_HDR_ON;
+    return info->flags & MWDISPLAY_HDR_ON;
 }
 
 bool
@@ -1246,9 +1246,9 @@ rdp_server_take_vblank_period(struct rdp_server *server, int output, uint32_t *p
 }
 
 static bool
-wwdisplay_write(struct peer_context *peer_ctx, const uint8_t *pdu, size_t length)
+mwdisplay_write(struct peer_context *peer_ctx, const uint8_t *pdu, size_t length)
 {
-    if (!WTSVirtualChannelWrite(peer_ctx->wwdisplay, (PCHAR)pdu, (ULONG)length, NULL))
+    if (!WTSVirtualChannelWrite(peer_ctx->mwdisplay, (PCHAR)pdu, (ULONG)length, NULL))
         return false;
     flush_channels(peer_ctx);
     return true;
@@ -1258,16 +1258,16 @@ void
 peer_send_cursor_position(struct peer_context *peer_ctx, bool frame_follows)
 {
     struct rdp_server *server = peer_ctx->server;
-    uint8_t pdu[WWDISPLAY_MAX_PDU];
+    uint8_t pdu[MWDISPLAY_MAX_PDU];
     size_t length;
 
     if (!peer_ctx->client_draws_cursor || server->pointer_output < 0)
         return;
-    length = wwdisplay_cursor_position(pdu, (unsigned)server->pointer_output,
+    length = mwdisplay_cursor_position(pdu, (unsigned)server->pointer_output,
                                        server->pointer_local_x, server->pointer_local_y,
-                                       frame_follows ? WWDISPLAY_CURSOR_FRAME_FOLLOWS : 0);
-    if (!wwdisplay_write(peer_ctx, pdu, length))
-        g_warning("Weaselway::Display: cannot send the cursor position");
+                                       frame_follows ? MWDISPLAY_CURSOR_FRAME_FOLLOWS : 0);
+    if (!mwdisplay_write(peer_ctx, pdu, length))
+        g_warning("Macaway::Display: cannot send the cursor position");
 }
 
 bool
@@ -1276,18 +1276,18 @@ rdp_server_present(struct rdp_server *server, int output, uint32_t id, int width
 {
     struct peer_context *peer_ctx = server->peer;
     uint64_t present_id;
-    uint8_t pdu[WWDISPLAY_MAX_PDU];
+    uint8_t pdu[MWDISPLAY_MAX_PDU];
     size_t length;
 
     if (rdp_server_state(server, output) != RDP_READY)
         return false;
 
     present_id = ++peer_ctx->last_present_id;
-    length = wwdisplay_host_present(pdu, (unsigned)output, present_id, id, (uint32_t)width,
+    length = mwdisplay_host_present(pdu, (unsigned)output, present_id, id, (uint32_t)width,
                                     (uint32_t)height, rect->x, rect->y, rect->width, rect->height,
                                     colorspace, eotf);
-    if (!wwdisplay_write(peer_ctx, pdu, length)) {
-        g_warning("Weaselway::Display: cannot send HOST_PRESENT");
+    if (!mwdisplay_write(peer_ctx, pdu, length)) {
+        g_warning("Macaway::Display: cannot send HOST_PRESENT");
         return false;
     }
     peer_ctx->inflight[output] = present_id;

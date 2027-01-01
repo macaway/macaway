@@ -118,7 +118,7 @@ This repository has two flakes:
 - The macaway flake in the root has the programs for the host, the kernel, and the NixOS module `nixosModules.default` (`nixos.nix`), which has what every guest needs: the disk, network, vsock, USB, Bluetooth, and wulkan with the macaway session and its user (`macaway/`).
 - The system flake in `system/` imports that module. `system/configuration.nix` has the rest: GNOME and its programs.
 
-The patches of this project are in `patches/`, named after the program that they change. The changes to Mesa are commits in [our fork](https://github.com/macaway/mesa). `patches/weaselway/` has the copies from weaselway.
+The patches of this project are in `patches/`, named after the program that they change. The changes to Mesa are commits in [our fork](https://github.com/macaway/mesa).
 
 The image has `system/` as `/etc/nixos`. That flake takes the macaway flake from GitHub, and its `flake.lock` has the version that built the image. To change the system, edit `/etc/nixos/configuration.nix` in the VM and rebuild:
 
@@ -167,7 +167,7 @@ The shell sets `VM_KERNEL` (the kernel that `vm` boots instead of the one on the
 
 ## wulkan
 
-[wulkan](https://github.com/weaselway/wulkand) is a kernel module that offers the virtio_gpu interface and sends Mesa's Vulkan commands (Venus) over vsock to a program outside the VM, which renders them. In weaselway that program is `wulkan-host.exe` on Windows. `host/` is its port to Linux and macOS, which runs the commands with the host's Vulkan driver.
+[wulkan](https://github.com/macaway/wulkand) is a kernel module that offers the virtio_gpu interface and sends Mesa's Vulkan commands (Venus) over vsock to a program outside the VM, which renders them. That program is `wulkan-host` in `host/`, which runs the commands with the host's Vulkan driver.
 
 On a Mac (macOS 26):
 
@@ -215,18 +215,18 @@ macaway-viewer .    # host terminal 3, also in `nix develop`; the directory wher
 - The Mac stays awake while a program in the guest asks for that, for example a video player.
 - If the VM or `wulkan-host` restarts, the viewer connects again.
 
-The viewer is the SDL client of [our FreeRDP fork](https://github.com/macaway/freerdp), which draws with Metal. The fork is based on [weaselway's](https://github.com/weaselway/freerdp). `sdl3-cocoa-relative-cursor.patch` lets SDL show the Mac's own cursor with `/mouse:relative`, and the viewer moves it to the guest's pointer. `sdl3-cocoa-fullscreen-notch.patch` keeps fullscreen below the notch of a MacBook. `macaway-viewer` passes its other arguments on to it, for example `/w:2560 /h:1440`. If the Mac's screen is in HDR mode, the guest's display supports HDR too. Turn it on in GNOME's Settings under Displays. With `/hdr:always`, it also works on other screens, tone mapped by the viewer.
+The viewer is the SDL client of [our FreeRDP fork](https://github.com/macaway/freerdp), which draws with Metal. `sdl3-cocoa-relative-cursor.patch` lets SDL show the Mac's own cursor with `/mouse:relative`, and the viewer moves it to the guest's pointer. `sdl3-cocoa-fullscreen-notch.patch` keeps fullscreen below the notch of a MacBook. `macaway-viewer` passes its other arguments on to it, for example `/w:2560 /h:1440`. If the Mac's screen is in HDR mode, the guest's display supports HDR too. Turn it on in GNOME's Settings under Displays. With `/hdr:always`, it also works on other screens, tone mapped by the viewer.
 
 The pictures reach the Mac's screen without a copy:
 
 1. The shell draws into an image that `wulkan-host` places on an IOSurface (memory that macOS programs can share).
-2. `macawayd/` in the guest sends the number of the image to the viewer over vsock (port 3389, the socket `vsock-rdp.sock`). It speaks RDP with some extra messages, and also carries input, the clipboard, and sound. It is weaselway's daemon without the parts that copy frames.
+2. `macawayd/` in the guest sends the number of the image to the viewer over vsock (port 3389, the socket `vsock-rdp.sock`). It speaks RDP with some extra messages, and also carries input, the clipboard, and sound.
 3. The viewer asks `wulkan-host` for the IOSurface of that number (socket `wulkan-surfaces.sock`), and draws its window with it.
 4. The viewer reports the time of the screen's refreshes, and the guest's virtual display follows them. The shell gets the image back when the viewer no longer reads it.
 
 macOS lets every program of the Mac open these IOSurfaces by their number, so other local programs could read the guest's screen.
 
-`macaway/` has the session: a NixOS module, an overlay, and a start script, based on those of [weaselway](https://github.com/weaselway/weaselway). `patches/weaselway/` has weaselway's patches to the compositors (mutter, KWin, Hyprland). The patches are for the versions in the locked nixpkgs. If an update of nixpkgs breaks them, copy the matching ones from weaselway's `patches/`.
+`macaway/` has the session: a NixOS module, an overlay, and a start script. `patches/` has patches to the compositors (mutter, KWin, Hyprland), for the versions in the locked nixpkgs. If an update of nixpkgs breaks them, look for matching ones in [weaselway's](https://github.com/weaselway/weaselway) `patches/`.
 
 - The shell and OpenGL programs use zink (Mesa's OpenGL on Vulkan) on Venus. GTK programs use Venus directly.
 - Programs pass their windows to the shell, and the shell its frames to the display, as dma-bufs (handles to GPU memory). The pictures stay in GPU memory.
@@ -252,7 +252,7 @@ systemctl edit --runtime --stdin macaway-session <<< $'[Service]\nEnvironment=LI
 
 ### How the host works
 
-The host is virglrenderer's Venus renderer (the part of QEMU's virtio-gpu that runs Vulkan commands), from [our fork](https://github.com/macaway/virglrenderer). It is based on [weaselway's](https://github.com/weaselway/virglrenderer) and replaces its Windows code:
+The host is virglrenderer's Venus renderer (the part of QEMU's virtio-gpu that runs Vulkan commands), from [our fork](https://github.com/macaway/virglrenderer). The fork has these changes for macOS and Linux:
 
 - Host-visible memory is allocated in the pool and imported with `VK_EXT_external_memory_host`. The guest mmaps the same range of the pool.
 - Other memory is shared between guest processes as opaque file descriptors (`VK_KHR_external_memory_fd`), or on macOS as Metal heaps (`VK_EXT_external_memory_metal`).
@@ -288,5 +288,7 @@ socat - UNIX-CONNECT:vsock-guest.sock     # host
 ```
 
 ## License
+
+macaway started as the macOS version of [weaselway](https://github.com/weaselway/weaselway), which does the same for WSL on Windows. The daemon, the session, the patches to the compositors, and the forks of wulkand, virglrenderer, and FreeRDP come from there.
 
 [MIT](LICENSE). The patches in `patches/` have the licenses of the programs that they change, and `module/hello.c` is GPL.

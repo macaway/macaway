@@ -1,5 +1,4 @@
-# Start a desktop on wulkan's virtual display. Based on weaselway's
-# bin/ww-start-session.sh, without the parts for WSL and d3d12.
+# Start a desktop on wulkan's virtual display.
 #
 # The compositor is an ordinary one on its native backend: it takes the KMS
 # node and the input devices from logind. macawayd picks the frames up and

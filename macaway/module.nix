@@ -1,5 +1,4 @@
-# The desktop session, based on weaselway's nix/module.nix. Needs the overlay
-# from ./overlay.nix.
+# The desktop session. Needs the overlay from ./overlay.nix.
 {
   config,
   lib,

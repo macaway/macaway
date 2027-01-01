@@ -59,7 +59,7 @@ index 9bae7bb90810..ca170c1324a9 100644
 +    }
 +    const Region clipped = *damage & Rect(QPoint(), buffer->buffer()->size());
 +    if (clipped.isEmpty() && buffer == plane->currentBuffer()) {
-+        // weaselway: the plane keeps its buffer (a cursor move); the same
++        // macaway: the plane keeps its buffer (a cursor move); the same
 +        // framebuffer without clips tells dxgdrm that nothing changed
 +        return;
 +    }

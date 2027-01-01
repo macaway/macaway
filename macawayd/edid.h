@@ -12,9 +12,9 @@
 
 #define EDID_MAX_SIZE 256
 
-/* What the client reports for one monitor; see HDR_INFO in wwdisplay.h. */
+/* What the client reports for one monitor; see HDR_INFO in mwdisplay.h. */
 struct hdr_info {
-    uint32_t flags; /* WWDISPLAY_HDR_* */
+    uint32_t flags; /* MWDISPLAY_HDR_* */
     uint32_t sdr_white;      /* nits */
     uint32_t max_luminance;  /* nits */
     uint32_t max_full_frame; /* nits */

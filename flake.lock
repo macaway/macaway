@@ -3,11 +3,11 @@
     "freerdp": {
       "flake": false,
       "locked": {
-        "lastModified": 1798825678,
-        "narHash": "sha256-siekW2BUbI+tajrFfH6AvvkwqNHWtDH7g+yPN7FDU/Q=",
+        "lastModified": 1798826196,
+        "narHash": "sha256-9L1ZDRei7cZ3l2U9IYsL3yr/4na+uXjOWisyc/8Ut+0=",
         "owner": "macaway",
         "repo": "freerdp",
-        "rev": "7aca340bbc74e618ec8237bc05af5d4e636c8306",
+        "rev": "db9a413d841f0719e33707b066334bc2ca2cbea9",
         "type": "github"
       },
       "original": {

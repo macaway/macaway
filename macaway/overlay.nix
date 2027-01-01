@@ -1,4 +1,4 @@
-# The guest's packages for the session. They come from weaselway.
+# The guest's packages for the session.
 {
   wulkan,
   kernel,
@@ -6,7 +6,7 @@
 final: prev:
 let
   inherit (final) lib;
-  # Copies of weaselway's patches, for the versions in nixpkgs: mutter follows
+  # The patches are for the versions in nixpkgs: mutter follows
   # the viewer's resizes, KWin reports its damage, aquamarine and Hyprland follow
   # mode changes, and KWin and Hyprland send no frame when only the cursor moved.
   withPatches =
@@ -16,15 +16,15 @@ let
     });
 in
 {
-  mutter = withPatches prev.mutter ../patches/weaselway/mutter [ ../patches/mutter-background-monitors-changed.patch ];
+  mutter = withPatches prev.mutter ../patches/mutter [ ../patches/mutter-background-monitors-changed.patch ];
   kdePackages = prev.kdePackages.overrideScope (
-    kfinal: kprev: { kwin = withPatches kprev.kwin ../patches/weaselway/kwin [ ]; }
+    kfinal: kprev: { kwin = withPatches kprev.kwin ../patches/kwin [ ]; }
   );
-  aquamarine = withPatches prev.aquamarine ../patches/weaselway/aquamarine [ ];
-  hyprland = withPatches prev.hyprland ../patches/weaselway/hyprland [ ];
+  aquamarine = withPatches prev.aquamarine ../patches/aquamarine [ ];
+  hyprland = withPatches prev.hyprland ../patches/hyprland [ ];
   # FFmpeg's backend treats 16-bit PCM as unsigned, which garbles audio both
   # ways. Fixed upstream in 3.34.2.
-  macaway-freerdp = withPatches prev.freerdp ../patches/weaselway/freerdp [ ];
+  macaway-freerdp = withPatches prev.freerdp ../patches/freerdp [ ];
 
   # Fixes to Zink and Venus, and only the drivers that the VM uses.
   macaway-mesa =

@@ -4,8 +4,6 @@
  * Connects to the wulkand daemon in the VM through the Unix socket that libkrun maps to
  * its vsock port, maps the memory it shares with the VM (a file in the pool directory, on
  * macOS shared memory in its place), and runs one Venus context (a thread) per guest process.
- *
- * Ported from the Windows host in github.com/weaselway/wulkand (host/main.c).
  */
 #include <errno.h>
 #include <fcntl.h>

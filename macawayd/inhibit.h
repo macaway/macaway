@@ -14,7 +14,7 @@
 
 struct inhibit;
 
-/* @changed gets the WWDISPLAY_INHIBIT_* flags whenever they change, on the
+/* @changed gets the MWDISPLAY_INHIBIT_* flags whenever they change, on the
  * thread-default main context. They start at 0. */
 struct inhibit *inhibit_new(void (*changed)(void *data, uint32_t flags), void *data);
 void inhibit_free(struct inhibit *inhibit);

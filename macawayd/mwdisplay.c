@@ -1,6 +1,6 @@
-/* See wwdisplay.h. */
+/* See mwdisplay.h. */
 
-#include "wwdisplay.h"
+#include "mwdisplay.h"
 
 static uint32_t
 le32(const uint8_t *p)
@@ -34,50 +34,50 @@ put_header(uint8_t *p, unsigned type, unsigned monitor)
 }
 
 bool
-wwdisplay_parse(const uint8_t *data, size_t length, struct wwdisplay_pdu *pdu)
+mwdisplay_parse(const uint8_t *data, size_t length, struct mwdisplay_pdu *pdu)
 {
     if (length < 4)
         return false;
 
-    *pdu = (struct wwdisplay_pdu){
+    *pdu = (struct mwdisplay_pdu){
         .type = data[0] | data[1] << 8,
         .monitor = data[2] | data[3] << 8,
     };
 
     switch (pdu->type) {
-    case WWDISPLAY_PDU_REFRESH_RATE:
+    case MWDISPLAY_PDU_REFRESH_RATE:
         if (length != 8)
             return false;
         pdu->refresh_mhz = le32(data + 4);
         return true;
-    case WWDISPLAY_PDU_PRESENT_TIMING:
+    case MWDISPLAY_PDU_PRESENT_TIMING:
         if (length != 12)
             return false;
         pdu->frames = le32(data + 4);
         pdu->slack_us = (int32_t)le32(data + 8);
         return true;
-    case WWDISPLAY_PDU_VBLANK_PERIOD:
+    case MWDISPLAY_PDU_VBLANK_PERIOD:
         if (length != 8)
             return false;
         pdu->period_ns = le32(data + 4);
         return true;
-    case WWDISPLAY_PDU_VAIL_CAPS:
+    case MWDISPLAY_PDU_VAIL_CAPS:
         if (length != 8)
             return false;
         pdu->vail_flags = le32(data + 4);
         return true;
-    case WWDISPLAY_PDU_CURSOR_CAPS:
+    case MWDISPLAY_PDU_CURSOR_CAPS:
         if (length != 8)
             return false;
         pdu->cursor_flags = le32(data + 4);
         return true;
-    case WWDISPLAY_PDU_VAIL_ACK:
+    case MWDISPLAY_PDU_VAIL_ACK:
         if (length != 16)
             return false;
         pdu->present_id = le32(data + 4) | (uint64_t)le32(data + 8) << 32;
         pdu->status = le32(data + 12);
         return true;
-    case WWDISPLAY_PDU_HDR_INFO:
+    case MWDISPLAY_PDU_HDR_INFO:
         if (length != 40)
             return false;
         pdu->hdr_flags = le32(data + 4);
@@ -94,26 +94,26 @@ wwdisplay_parse(const uint8_t *data, size_t length, struct wwdisplay_pdu *pdu)
 }
 
 size_t
-wwdisplay_inhibit(uint8_t buf[WWDISPLAY_MAX_PDU], uint32_t flags)
+mwdisplay_inhibit(uint8_t buf[MWDISPLAY_MAX_PDU], uint32_t flags)
 {
-    put_header(buf, WWDISPLAY_PDU_INHIBIT, 0);
+    put_header(buf, MWDISPLAY_PDU_INHIBIT, 0);
     put_le32(buf + 4, flags);
     return 8;
 }
 
 size_t
-wwdisplay_cursor_caps(uint8_t buf[WWDISPLAY_MAX_PDU], uint32_t flags)
+mwdisplay_cursor_caps(uint8_t buf[MWDISPLAY_MAX_PDU], uint32_t flags)
 {
-    put_header(buf, WWDISPLAY_PDU_CURSOR_CAPS, 0);
+    put_header(buf, MWDISPLAY_PDU_CURSOR_CAPS, 0);
     put_le32(buf + 4, flags);
     return 8;
 }
 
 size_t
-wwdisplay_cursor_position(uint8_t buf[WWDISPLAY_MAX_PDU], unsigned monitor, int32_t x, int32_t y,
+mwdisplay_cursor_position(uint8_t buf[MWDISPLAY_MAX_PDU], unsigned monitor, int32_t x, int32_t y,
                           uint32_t flags)
 {
-    put_header(buf, WWDISPLAY_PDU_CURSOR_POSITION, monitor);
+    put_header(buf, MWDISPLAY_PDU_CURSOR_POSITION, monitor);
     put_le32(buf + 4, (uint32_t)x);
     put_le32(buf + 8, (uint32_t)y);
     put_le32(buf + 12, flags);
@@ -121,12 +121,12 @@ wwdisplay_cursor_position(uint8_t buf[WWDISPLAY_MAX_PDU], unsigned monitor, int3
 }
 
 size_t
-wwdisplay_host_present(uint8_t buf[WWDISPLAY_MAX_PDU], unsigned monitor, uint64_t present_id,
+mwdisplay_host_present(uint8_t buf[MWDISPLAY_MAX_PDU], unsigned monitor, uint64_t present_id,
                        uint32_t id, uint32_t texture_width, uint32_t texture_height, int32_t x,
                        int32_t y, int32_t width, int32_t height, uint32_t colorspace,
                        uint32_t eotf)
 {
-    put_header(buf, WWDISPLAY_PDU_HOST_PRESENT, monitor);
+    put_header(buf, MWDISPLAY_PDU_HOST_PRESENT, monitor);
     put_le64(buf + 4, present_id);
     put_le32(buf + 12, id);
     put_le32(buf + 16, texture_width);

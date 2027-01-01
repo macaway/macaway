@@ -1,4 +1,4 @@
-/* Allocator for the memory shared with the VM ("the pool"). From weaselway/wulkand. */
+/* Allocator for the memory shared with the VM ("the pool"). */
 #ifndef WK_POOL_H
 #define WK_POOL_H
 

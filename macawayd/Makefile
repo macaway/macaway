@@ -14,10 +14,10 @@ SELECTION := selection.c selection-mutter.c selection-wayland.c wayland-watch.c 
 # The compositor's monitor layout, for mapping the pointer.
 SCREENS := screens-wayland.c xdg-output-unstable-v1-protocol.c
 SOURCES := macawayd.c rdp.c rdp-input.c input.c audio.c clipboard.c formats.c log.c \
-           layout.c wwdisplay.c inhibit.c bus-watch.c pacing.c edid.c color.c \
+           layout.c mwdisplay.c inhibit.c bus-watch.c pacing.c edid.c color.c \
            $(SELECTION) $(SCREENS)
 HEADERS := rdp.h rdp-private.h input.h audio.h clipboard.h selection.h selection-backends.h formats.h \
-           layout.h wwdisplay.h inhibit.h bus-watch.h pacing.h edid.h color.h \
+           layout.h mwdisplay.h inhibit.h bus-watch.h pacing.h edid.h color.h \
            log.h wayland-watch.h screens-wayland.h \
            ext-data-control-v1-client-protocol.h xdg-output-unstable-v1-client-protocol.h
 OBJECTS := $(SOURCES:.c=.o)
@@ -103,9 +103,9 @@ tests/test-formats: tests/test-formats.c formats.c formats.h
 tests/test-pacing: tests/test-pacing.c pacing.c pacing.h
 	$(CC) $(TEST_CFLAGS) -o $@ tests/test-pacing.c pacing.c
 
-# The monitor layout and the Weaselway::Display PDUs.
-tests/test-layout: tests/test-layout.c layout.c layout.h wwdisplay.c wwdisplay.h
-	$(CC) $(TEST_CFLAGS) -o $@ tests/test-layout.c layout.c wwdisplay.c
+# The monitor layout and the Macaway::Display PDUs.
+tests/test-layout: tests/test-layout.c layout.c layout.h mwdisplay.c mwdisplay.h
+	$(CC) $(TEST_CFLAGS) -o $@ tests/test-layout.c layout.c mwdisplay.c
 
 # The outputs' EDIDs.
 tests/test-edid: tests/test-edid.c edid.c edid.h

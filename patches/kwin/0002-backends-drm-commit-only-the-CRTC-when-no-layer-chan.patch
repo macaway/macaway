@@ -9,7 +9,7 @@ giving a valid page flip timestamp otherwise. On dxgdrm each such commit
 sends a frame to the viewer: a pointer move over a static screen sent
 about 50 empty frames per second.
 
-Weaselway runs only on dxgdrm, which completes the page flip event on
+The display is always dxgdrm, which completes the page flip event on
 the next vblank without a plane update. Put the CRTC ACTIVE property
 into the commit instead: the kernel needs a CRTC for the event, and
 setting ACTIVE to its current value is not a modeset.
@@ -31,7 +31,7 @@ index 1e8beb809115..fcc46b037ae0 100644
 -            if (!ret) {
 -                return ret;
 -            }
-+            // weaselway: re-committing the primary plane makes dxgdrm send a frame to the
++            // macaway: re-committing the primary plane makes dxgdrm send a frame to the
 +            // viewer; the page flip event only needs a CRTC in the commit, and setting
 +            // ACTIVE to its current value is no modeset
 +            partialUpdate->addProperty(m_pending.crtc->active, 1);
