@@ -1,6 +1,0 @@
-{
-  "disk": "nixos.img",
-  "cpus": 4,
-  "memory_mib": 4096,
-  "usb": ["2357:0604"]
-}

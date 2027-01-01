@@ -1,0 +1,12 @@
+{
+  "disk": "nixos.img",
+  "cpus": 8,
+  "memory_mib": 8192,
+  "swap_mib": 4096,
+  "nested_virt": false,
+  "usb": [
+    "2357:0604",
+    "18d1:4eed",
+    "17a0:0310"
+  ]
+}
