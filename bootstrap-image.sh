@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Builds a new disk for the VM: bootstrap-image.sh OUT.IMG
-# The build runs in a temporary VM, see bootstrap-init.sh. The flake sets
-# BOOTSTRAP_ROOT and REPO: nix run .#bootstrap-image -- OUT.IMG
+# The build runs in a temporary VM, see bootstrap-init.sh. The flake's package
+# bootstrap-image sets BOOTSTRAP_ROOT, REPO, and the PATH.
 set -euo pipefail
 
 if [ $# != 1 ]; then
     echo "usage: bootstrap-image.sh OUT.IMG" >&2
     exit 2
+fi
+if [ -z "${BOOTSTRAP_ROOT:-}" ]; then
+    exec nix run "$(cd "$(dirname "$0")" && pwd)#bootstrap-image" -- "$1"
 fi
 mkdir -p "$(dirname "$1")"
 dir=$(cd "$(dirname "$1")" && pwd)
