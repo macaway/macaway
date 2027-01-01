@@ -81,7 +81,7 @@ VM_POOL=pool make run
 
 The virtual CPUs, `wulkan-host` and `viewer` run at a higher priority than the Mac's other programs, so that a busy Mac does not slow the desktop down (`libkrun-macos-qos.patch` for the virtual CPUs). Leave one of the Mac's cores to macOS: with a virtual CPU for each core, the desktop stutters while all of them are busy. On an M1 Pro with 10 cores, 9 virtual CPUs have 98% of the throughput of 10.
 
-libkrun handles up to 16 disk requests at the same time (`libkrun-parallel-disk-requests.patch`), through the Mac's file cache. Direct I/O is off, because a macOS bug makes it corrupt guest memory ([UTM issue 4840](https://github.com/utmapp/UTM/issues/4840)).
+libkrun handles up to 16 disk requests at the same time (`libkrun-parallel-disk-requests.patch`), through the Mac's file cache. Direct I/O is off, because a macOS bug makes it corrupt guest memory when it reads from a hole (a part without data) in the image ([UTM issue 4840](https://github.com/utmapp/UTM/issues/4840)). The swap file is the exception: it has no holes, and `vm` checks that.
 
 Memory that the guest frees goes back to macOS within about 20 seconds: a virtio balloon device reports free blocks of 4 MiB, and libkrun replaces them with fresh memory. Files that the guest read stay in its cache, which counts as used, until a program needs the memory. To give that back as well, run `echo 3 > /proc/sys/vm/drop_caches` in the guest as root. After many small files are deleted, part of the memory stays in use, because few whole blocks are free. `--memory` is still the most that the guest can use.
 
@@ -102,6 +102,7 @@ Memory that the guest frees goes back to macOS within about 20 seconds: a virtio
 
 - The disk and the VM's sockets are in the directory of the JSON file. All settings but `disk` are optional.
 - `"nested_virt": true` lets the VM run virtual machines of its own with KVM. This needs an Apple M3 or newer. It is untested, because this project only had an M1 so far. If it works, the guest has `/dev/kvm`.
+- `"swap_mib": 8192` gives the VM 8 GiB of swap, so that it can work with less `memory_mib`. `macaway` writes the file `swap.img` next to the disk, which takes its full size on the SSD from the start. The guest first compresses unused memory (zswap), and moves what stays unused to the file. The file bypasses the Mac's file cache, and Time Machine leaves it out. Like the disk, it is not encrypted by the VM. To remove the swap, remove the setting and delete the file. For `vm`, the option is `--swap FILE`.
 - With USB devices, it asks for your `sudo` password once, at the start. A device can be plugged in later, or again.
 - To see the desktop, run `result/bin/viewer` in the directory of the VM once `macaway` says that the VM is up. Closing the viewer leaves the VM running.
 - Ctrl-C shuts the VM down, a second Ctrl-C kills it.

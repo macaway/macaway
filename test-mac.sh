@@ -22,12 +22,14 @@ trap 'exit 143' TERM HUP
 bin=$(nix build --no-link --print-out-paths .)/bin
 if [ -n "${disk:-}" ]; then
     /bin/cp -c "$disk" "$tmp/disk.img" # shares the blocks, so it needs no space
+    swap_mib=0 # an old disk may not support it
 else
+    swap_mib=256
     nix run .#bootstrap-image -- "$tmp/disk.img"
 fi
 
 cd "$tmp" # for the sockets
-echo '{"disk": "disk.img"}' > vm.json
+echo "{\"disk\": \"disk.img\", \"swap_mib\": $swap_mib}" > vm.json
 "$bin/macaway" vm.json > macaway.log 2>&1 &
 vm=$!
 
@@ -46,6 +48,7 @@ done
 
 "$bin/vm-shell" bash -s <<'EOG' | tee guest.log
 echo state=$(systemctl is-system-running --wait)
+echo swap=$(swapon --show=NAME --noheadings) zswap=$(cat /sys/module/zswap/parameters/enabled)
 started() { journalctl -b _UID=1000 --no-pager | grep -q 'GNOME Shell started'; }
 for _ in $(seq 60); do started && break; sleep 1; done
 started && echo gnome=started
@@ -58,6 +61,7 @@ EOG
 
 expect() { grep -q "$1" guest.log || fail "no '$1'"; }
 expect 'state=running'
+[ $swap_mib = 0 ] || expect 'swap=/dev/vdb zswap=Y'
 expect 'gnome=started'
 expect 'wulkand=active session=active restarts=0'
 expect 'renderer: zink .*Venus.*KOSMICKRISP'

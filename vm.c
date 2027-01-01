@@ -193,7 +193,7 @@ static int start_passt(void) {
 #endif
 
 static void usage(const char *name) {
-    fprintf(stderr, "usage: %s [--cpus N] [--memory MIB] [--no-terminal] [--nested-virt] DISK\n", name);
+    fprintf(stderr, "usage: %s [--cpus N] [--memory MIB] [--no-terminal] [--nested-virt] [--swap FILE] DISK\n", name);
     exit(2);
 }
 
@@ -203,15 +203,18 @@ int main(int argc, char **argv) {
         {"memory", required_argument, NULL, 'm'},
         {"no-terminal", no_argument, NULL, 'n'},
         {"nested-virt", no_argument, NULL, 'v'},
+        {"swap", required_argument, NULL, 's'},
         {NULL, 0, NULL, 0},
     };
     int cpus = 4, memory = 4096;
     bool terminal = true, nested_virt = false;
+    const char *swap = NULL;
     for (int o; (o = getopt_long(argc, argv, "", options, NULL)) != -1;) {
         if (o == 'c') cpus = atoi(optarg);
         else if (o == 'm') memory = atoi(optarg);
         else if (o == 'n') terminal = false;
         else if (o == 'v') nested_virt = true;
+        else if (o == 's') swap = optarg;
         else usage(argv[0]);
     }
     if (optind != argc - 1 || cpus < 1 || cpus > UINT8_MAX || memory < 1) usage(argv[0]);
@@ -226,6 +229,16 @@ int main(int argc, char **argv) {
     int lock = open(disk, O_RDWR | O_CLOEXEC);
     if (lock < 0) die(disk);
     if (flock(lock, LOCK_EX | LOCK_NB) < 0) die("disk is in use");
+    if (swap) {
+        int fd = open(swap, O_RDWR | O_CLOEXEC);
+        if (fd < 0) die(swap);
+        if (flock(fd, LOCK_EX | LOCK_NB) < 0) die("swap file is in use");
+        // Because of the macOS bug below.
+        if (lseek(fd, 0, SEEK_HOLE) != lseek(fd, 0, SEEK_END)) {
+            fprintf(stderr, "vm: %s has holes, delete it and macaway writes it in full\n", swap);
+            exit(1);
+        }
+    }
 
     // Optional: boot this kernel instead of the disk's.
     const char *kernel = getenv("VM_KERNEL");
@@ -281,6 +294,13 @@ int main(int argc, char **argv) {
     // memory of the guest (github.com/utmapp/UTM/issues/4840, seen on macOS 27.2.1).
     KrunBlockDevice root = CHECK(krun_block_device_new(KRUN_STR("root"), KRUN_PATH(disk), KRUN_DISK_FORMAT_RAW, &err));
     krun_mmio_device_manager_add(devices, root);
+    // Optional: swap for the guest, which is /dev/disk/by-id/virtio-swap there. Direct I/O, or
+    // the host's file cache would keep the pages in memory. It is safe as the file has no holes.
+    if (swap) {
+        KrunBlockDevice dev = CHECK(krun_block_device_new(KRUN_STR("swap"), KRUN_PATH(swap), KRUN_DISK_FORMAT_RAW, &err));
+        krun_block_device_set_direct_io(dev, true);
+        krun_mmio_device_manager_add(devices, dev);
+    }
 
     // The guest configures the network itself.
     uint8_t mac[] = {0x5a, 0x94, 0xef, 0xe4, 0x0c, 0xee};

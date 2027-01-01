@@ -19,7 +19,7 @@ SSH = ["ssh", "-o", "ProxyCommand=nc -U vsock-ssh.sock", "-o", "StrictHostKeyChe
 
 
 def read_config(path):
-    config = {"disk": None, "cpus": 4, "memory_mib": 4096, "nested_virt": False, "usb": []}
+    config = {"disk": None, "cpus": 4, "memory_mib": 4096, "swap_mib": 0, "nested_virt": False, "usb": []}
     with open(path) as f:
         given = json.load(f)
     unknown = given.keys() - config.keys()
@@ -89,8 +89,33 @@ def check_disk(path):
         sys.exit(f"{path}: {e.strerror}")
 
 
+def make_swap(path, size):
+    """Writes the whole file, as `vm` refuses one with holes."""
+    if os.path.exists(path) and os.path.getsize(path) == size:
+        return
+    print(f"writing {path}", flush=True)
+    new = path + ".tmp"
+    try:
+        with open(new, "wb") as f:
+            os.chmod(new, 0o600)
+            for _ in range(size >> 20):
+                f.write(bytes(1 << 20))
+        os.replace(new, path)
+    except OSError as e:
+        sys.exit(f"{path}: {e.strerror}")
+    finally:
+        if os.path.exists(new):
+            os.unlink(new)
+    subprocess.call(["tmutil", "addexclusion", path], stdout=subprocess.DEVNULL)  # no backups
+
+
 def run(config):
     check_disk(config["disk"])
+    swap = []
+    if config["swap_mib"]:
+        path = os.path.join(os.path.dirname(config["disk"]), "swap.img")
+        make_swap(path, config["swap_mib"] << 20)
+        swap = ["--swap", path]
     env = dict(os.environ, VM_POOL="pool")
 
     # `kill` and closing the terminal are like Ctrl-C.
@@ -113,7 +138,7 @@ def run(config):
             sys.exit("no root for the USB devices")
     try:
         vm = start(f"{BIN}/vm", "--no-terminal", "--cpus", str(config["cpus"]), "--memory", str(config["memory_mib"]),
-                   *["--nested-virt"] * config["nested_virt"], config["disk"])
+                   *["--nested-virt"] * config["nested_virt"], *swap, config["disk"])
         wulkan = None
         ready = stopping = poweroff = False
         clock = time.time() - time.monotonic()
