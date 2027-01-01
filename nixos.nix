@@ -5,31 +5,24 @@
   config,
   lib,
   pkgs,
+  modulesPath,
   ...
 }:
 let
-  # Two processes share images through dma-bufs, to check wulkan and its host.
-  wulkanDmabufTest = pkgs.stdenv.mkDerivation {
-    name = "wulkan-dmabuf-test";
-    src = "${wulkan}/test";
-    nativeBuildInputs = [ pkgs.glslang ];
-    buildInputs = [
-      pkgs.vulkan-headers
-      pkgs.vulkan-loader
-    ];
-    buildFlags = [ "dmabuf" ];
-    installPhase = "install -D dmabuf $out/bin/wulkan-dmabuf-test";
-  };
   # Only the file that `vm` needs.
   kernelImage = pkgs.runCommand "macaway-kernel-image" { } ''
     install -Dm444 -t $out ${self.packages.aarch64-linux.kernel}/Image
   '';
 in
 {
-  imports = [ ./macaway/module.nix ];
+  imports = [
+    ./macaway/module.nix
+    "${modulesPath}/profiles/minimal.nix"
+  ];
 
   options.macaway.configPath = lib.mkOption {
     type = lib.types.path;
+    default = ./system;
     description = ''
       Directory with the system's flake, for /etc/nixos on the disk image. The
       image also gets a flake.lock, which has the macaway flake that built it.
@@ -81,6 +74,10 @@ in
       '';
     };
 
+    # nixos-rebuild takes the system of this name from /etc/nixos/flake.nix.
+    networking.hostName = lib.mkDefault "macaway";
+    # dhcpcd sets up the network. GNOME would turn this on.
+    networking.networkmanager.enable = false;
     # The iptables firewall needs xt_pkttype, which the libkrunfw kernel lacks.
     networking.nftables.enable = true;
     networking.dhcpcd.denyInterfaces = [ "dummy0" ];
@@ -142,10 +139,26 @@ in
       '';
     };
 
-    environment.systemPackages = [
-      pkgs.kmod
-      wulkanDmabufTest
+    # For adapters given to the VM with vm-usb. Of the common ones, only Realtek's
+    # need firmware. All of linux-firmware is 1.9 GiB.
+    hardware.bluetooth.enable = lib.mkDefault true;
+    hardware.firmware = [
+      (pkgs.runCommand "bluetooth-firmware" { } ''
+        mkdir -p $out/lib/firmware
+        cp -a ${pkgs.linux-firmware}/lib/firmware/rtl_bt $out/lib/firmware/
+      '')
     ];
+
+    environment.systemPackages = [ pkgs.kmod ];
+
+    nix.settings.experimental-features = [
+      "nix-command"
+      "flakes"
+    ];
+    # Builds use only the CPU time that the desktop leaves.
+    nix.daemonCPUSchedPolicy = lib.mkDefault "idle";
+    # As root, nix would build without the daemon, for example in nixos-rebuild.
+    environment.sessionVariables.NIX_REMOTE = "daemon";
 
     # The most that a kernel with 16 KiB pages takes. NixOS sets 33, for its own kernel.
     boot.kernel.sysctl."vm.mmap_rnd_bits" = 31;

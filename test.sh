@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds a fresh test.img, boots it, and checks CPUs, memory, root disk, network,
-# vsock, vm-shell, sway, systemd, and that rebuilding the system inside the VM changes
+# vsock, vm-shell, systemd, and that rebuilding the system inside the VM changes
 # nothing. Run with `make test` inside `nix develop`, or inside
 # `nix develop .#kernel` to also check the example module, and wulkan
 # with wulkan-host rendering on lavapipe.
@@ -44,8 +44,8 @@ echo kernel=$(uname -r) mod=$(dmesg | grep -c "hello from a module")
 for _ in $(seq 30); do [ -e /dev/dri/renderD128 ] && break; sleep 1; done
 echo render=$(basename $(readlink -f /sys/class/drm/renderD128/device))
 export VK_DRIVER_FILES=/run/opengl-driver/share/vulkan/icd.d/virtio_icd.aarch64.json
-timeout 60 vulkaninfo --summary | grep deviceName
-timeout 60 wulkan-dmabuf-test
+nix shell nixpkgs#vulkan-tools -c timeout 60 vulkaninfo --summary | grep deviceName
+nix shell --inputs-from /etc/nixos macaway#wulkan-dmabuf-test -c timeout 60 wulkan-dmabuf-test
 unset VK_DRIVER_FILES
 # zink only uses lavapipe if told so. The session restarts until it works.
 systemctl edit --runtime --stdin macaway-session <<< $'[Service]\nEnvironment=LIBGL_ALWAYS_SOFTWARE=1'
@@ -60,11 +60,8 @@ grep MemTotal /proc/meminfo
 echo root=$(findmnt -no FSTYPE /) size=$(df -BG --output=size / | tail -1)
 echo owner=$(stat -c %u /etc/nixos /nix/var/nix/profiles | tr -d '\n')
 echo http=$(curl -so /dev/null -w %{http_code} https://cache.nixos.org/nix-cache-info)
-echo from-guest | socat -u - VSOCK-CONNECT:2:1024
-echo from-guest-listener | socat -u - VSOCK-LISTEN:1025
-export XDG_RUNTIME_DIR=/run/user/0
-WLR_BACKENDS=headless WLR_RENDERER=pixman sway -c /dev/null >/tmp/sway.log 2>&1 &
-sleep 3; echo outputs=$(swaymsg -s $XDG_RUNTIME_DIR/sway-ipc.*.sock -t get_outputs -r | grep -c '"HEADLESS'); kill %1
+echo from-guest | nix shell nixpkgs#socat -c socat -u - VSOCK-CONNECT:2:1024
+echo from-guest-listener | nix shell nixpkgs#socat -c socat -u - VSOCK-LISTEN:1025
 before=$(readlink -f /run/current-system)
 nixos-rebuild switch --flake /etc/nixos --offline; echo switch=$?
 after=$(readlink -f /run/current-system) generations=$(nixos-rebuild list-generations --json | grep -o '"generation"' | wc -l)
@@ -93,7 +90,6 @@ expect 'MemTotal: +(39|40|41)[0-9]{5} kB' "$tmp/out"
 expect 'root=ext4 size= *8G' "$tmp/out"
 expect 'owner=00' "$tmp/out"
 expect 'http=200' "$tmp/out"
-expect 'outputs=1' "$tmp/out"
 expect '^from-guest' "$tmp/from-guest"
 [ "$reply" = from-guest-listener ] || { echo "FAIL: host to guest vsock: '$reply'" >&2; exit 1; }
 [ "$ssh_reply" = from-ssh ] || { echo "FAIL: vm-shell: '$ssh_reply'" >&2; exit 1; }

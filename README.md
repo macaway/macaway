@@ -44,7 +44,7 @@ The host cannot use the device meanwhile. `sudo` is needed if a driver of the ho
 
 libkrun has no USB controller, so the device goes through USB/IP (Linux's protocol for USB over a network) on vsock. `vm-usb` uses libusb on the host, and the guest's kernel has the other end. This needs our kernel, which has drivers for cameras, audio and Bluetooth adapters. For other devices, add their drivers to `kernel.config`.
 
-For Bluetooth adapters, the image only has Realtek's firmware (as in the TP-Link UB500). Intel and MediaTek adapters need theirs added to `hardware.firmware` in `system/configuration.nix`, and MediaTek's also need `CONFIG_BT_HCIBTUSB_MTK`.
+For Bluetooth adapters, the image only has Realtek's firmware (as in the TP-Link UB500). Intel and MediaTek adapters need theirs added to `hardware.firmware`, and MediaTek's also need `CONFIG_BT_HCIBTUSB_MTK`.
 
 ## macOS
 
@@ -115,8 +115,8 @@ Memory that the guest frees goes back to macOS within about 20 seconds: a virtio
 
 This repository has two flakes:
 
-- The macaway flake in the root has the programs for the host, the kernel, and the NixOS module `nixosModules.default` (`nixos.nix`), which has what every guest needs: the disk, vsock, USB, and wulkan with the macaway session (`macaway/`).
-- The system flake in `system/` imports that module. `system/configuration.nix` has the rest: GNOME, programs, and users.
+- The macaway flake in the root has the programs for the host, the kernel, and the NixOS module `nixosModules.default` (`nixos.nix`), which has what every guest needs: the disk, network, vsock, USB, Bluetooth, and wulkan with the macaway session and its user (`macaway/`).
+- The system flake in `system/` imports that module. `system/configuration.nix` has the rest: GNOME and its programs.
 
 The patches of this project are in `patches/`, named after the program that they change. The changes to Mesa are commits in [our fork](https://github.com/macaway/mesa). `patches/weaselway/` has the copies from weaselway.
 
@@ -141,11 +141,7 @@ Changes in the VM and changes on the host are separate: an existing `nixos.img` 
 
 The kernel is part of the system on the disk, so a rebuild updates it together with its modules, and the VM uses it from the next start. It comes from the macaway flake (see below), so the NixOS `boot.kernel*` options have no effect. `vm` reads it from the current system profile on the disk with `debugfs`, after `e2fsck` has replayed the filesystem's journal. The VM runs `/init` on the disk as PID 1, which is a link to the same profile.
 
-The image contains Mesa and sway. There is no virtual GPU, so sway needs its software renderer:
-
-```sh
-XDG_RUNTIME_DIR=/run/user/0 WLR_BACKENDS=headless WLR_RENDERER=pixman sway
-```
+The image has few programs. To run one without installing it, use for example `nix shell nixpkgs#socat`.
 
 ## Own kernel and modules
 
@@ -195,8 +191,8 @@ In the guest:
 
 ```sh
 export VK_DRIVER_FILES=/run/opengl-driver/share/vulkan/icd.d/virtio_icd.aarch64.json
-vulkaninfo --summary     # "Virtio-GPU Venus (...)" with the host's GPU
-wulkan-dmabuf-test       # two processes share images
+nix shell nixpkgs#vulkan-tools -c vulkaninfo --summary    # "Virtio-GPU Venus (...)" with the host's GPU
+nix run --inputs-from /etc/nixos macaway#wulkan-dmabuf-test    # two processes share images
 ```
 
 `wulkan-host` needs `VK_EXT_external_memory_host` from the host's driver, to use memory that the guest can map. Mesa's Honeykrisp (the Apple GPU driver on Linux) lacks it, so the commands for Linux use lavapipe, which renders on the CPU. For OpenGL in the guest, set `MESA_LOADER_DRIVER_OVERRIDE=zink`, and with lavapipe also `LIBGL_ALWAYS_SOFTWARE=1`.
@@ -230,7 +226,7 @@ The pictures reach the Mac's screen without a copy:
 
 macOS lets every program of the Mac open these IOSurfaces by their number, so other local programs could read the guest's screen.
 
-`macaway/` has the session: a NixOS module, an overlay, and a start script, based on those of [weaselway](https://github.com/weaselway/weaselway). `patches/weaselway/` has weaselway's patches to the compositors (mutter, KWin, Hyprland). The patches are for the versions in the locked nixpkgs. If an update of nixpkgs breaks them, copy the matching ones from weaselway's `patches/`. `system/configuration.nix` has the settings of this VM.
+`macaway/` has the session: a NixOS module, an overlay, and a start script, based on those of [weaselway](https://github.com/weaselway/weaselway). `patches/weaselway/` has weaselway's patches to the compositors (mutter, KWin, Hyprland). The patches are for the versions in the locked nixpkgs. If an update of nixpkgs breaks them, copy the matching ones from weaselway's `patches/`.
 
 - The shell and OpenGL programs use zink (Mesa's OpenGL on Vulkan) on Venus. GTK programs use Venus directly.
 - Programs pass their windows to the shell, and the shell its frames to the display, as dma-bufs (handles to GPU memory). The pictures stay in GPU memory.
@@ -246,7 +242,7 @@ mw-start-session gnome-shell   # or gnome, plasma, kwin, custom
 
 The session is the system service `macaway-session`, which starts when the display appears. The user may start and stop it without `sudo`.
 
-`custom` starts the program `custom-macaway-session`, for example a script that ends in `exec sway`. Plasma needs `services.desktopManager.plasma6.enable`.
+`custom` starts the program `custom-macaway-session`, for example a script that ends in `exec sway`. Sway needs `programs.sway.enable`, and Plasma needs `services.desktopManager.plasma6.enable`.
 
 To see whether it runs, use `systemctl status macaway-session` and `journalctl _UID=1000`. With lavapipe on the host, the session needs `LIBGL_ALWAYS_SOFTWARE=1`:
 
@@ -281,7 +277,7 @@ Guest to host, port 1024:
 
 ```sh
 socat UNIX-LISTEN:vsock-host.sock -       # host, start first
-socat - VSOCK-CONNECT:2:1024              # guest
+socat - VSOCK-CONNECT:2:1024              # guest, in `nix shell nixpkgs#socat`
 ```
 
 Host to guest, port 1025:

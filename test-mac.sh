@@ -55,7 +55,7 @@ started && echo gnome=started
 sleep 5 # a shell that crashes at the start would be gone by now
 echo wulkand=$(systemctl is-active wulkand) session=$(systemctl is-active macaway-session) restarts=$(systemctl show -P NRestarts macaway-session)
 export XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0
-echo $(timeout 60 eglinfo -B -p wayland | grep 'core profile \(renderer\|version\)')
+echo $(nix shell nixpkgs#mesa-demos -c timeout 60 eglinfo -B -p wayland | grep 'core profile \(renderer\|version\)')
 [ "$(systemctl is-system-running)" = running ] || systemctl --failed --no-pager
 EOG
 

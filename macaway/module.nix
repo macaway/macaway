@@ -17,7 +17,10 @@ in
 
     user = lib.mkOption {
       type = lib.types.str;
-      description = "User whose session starts when the display appears.";
+      description = ''
+        User whose session starts when the display appears. Gets created, with
+        sudo and without a password.
+      '';
     };
 
     session = lib.mkOption {
@@ -90,6 +93,9 @@ in
           enable = true;
           package = pkgs.macaway-mesa;
         };
+
+        # Fonts, xdg-open and autostart, which display managers turn on.
+        services.graphical-desktop.enable = true;
 
         # Mesa on wulkan's device: Venus for Vulkan, and Zink on it for OpenGL.
         # PAM gives these to the session as well. Do not set
@@ -199,7 +205,15 @@ in
         # The session's virtual terminal, which is the active one after boot.
         systemd.services."autovt@tty1".enable = false;
 
-        users.users.${cfg.user}.extraGroups = [ "input" ];
+        users.users.${cfg.user} = {
+          isNormalUser = true;
+          uid = lib.mkDefault 1000;
+          extraGroups = [
+            "input"
+            "wheel"
+          ];
+        };
+        security.sudo.wheelNeedsPassword = lib.mkDefault false;
 
         # Serves the compositor's frames, input and audio to the viewer. Waits
         # for a compositor and outlives it, so it runs with the user manager.
@@ -250,8 +264,11 @@ in
         environment.systemPackages = [ pkgs.macaway-scripts ];
       }
 
-      # The host decides when the screen turns off and locks.
       (lib.mkIf gnome {
+        # The user exists already, and macawayd replaces the remote desktop.
+        services.gnome.gnome-initial-setup.enable = false;
+        services.gnome.gnome-remote-desktop.enable = false;
+        # The host decides when the screen turns off and locks.
         programs.dconf.profiles.user.databases = [
           { settings."org/gnome/desktop/session".idle-delay = lib.gvariant.mkUint32 0; }
         ];

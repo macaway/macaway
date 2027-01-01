@@ -366,6 +366,18 @@
         nixos-disk = nixos.config.system.build.disk;
         inherit kernel;
         wulkan-host = wulkan-host pkgs;
+        # Two processes in the guest share images through dma-bufs, to check wulkan.
+        wulkan-dmabuf-test = pkgs.stdenv.mkDerivation {
+          name = "wulkan-dmabuf-test";
+          src = "${wulkan}/test";
+          nativeBuildInputs = [ pkgs.glslang ];
+          buildInputs = [
+            pkgs.vulkan-headers
+            pkgs.vulkan-loader
+          ];
+          buildFlags = [ "dmabuf" ];
+          installPhase = "install -D dmabuf $out/bin/wulkan-dmabuf-test";
+        };
         # The programs for the host.
         default = pkgs.symlinkJoin {
           name = "macaway";
