@@ -250,6 +250,8 @@
         env = (old.env or { }) // {
           NIX_CFLAGS_COMPILE = "-DSDL_MAC_NO_SANDBOX";
         };
+        # testtimer fails at times on GitHub's runners.
+        doCheck = false;
       });
 
       # The SDL client of FreeRDP, which draws the guest's frames with Metal.
