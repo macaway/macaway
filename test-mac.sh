@@ -39,7 +39,6 @@ fail() {
     exit 1
 }
 
-# vm-shell would start a VM of its own before this one answers.
 for ((i = 0; ; i++)); do
     grep -q 'the VM is up' macaway.log && break
     kill -0 "$vm" 2>/dev/null && [ $i -lt 120 ] || fail "the VM does not boot"

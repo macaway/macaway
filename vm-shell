@@ -1,17 +1,11 @@
 #!/usr/bin/env bash
 # Opens a root shell in the VM, or runs a command there: vm-shell [COMMAND...]
-# If the VM is not running, starts it in the background, with the options of `vm`
-# in VM_FLAGS. `vm-shell poweroff` stops it.
+# `vm-shell poweroff` stops the VM.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-# VM_FLAGS is not quoted, as it can have several options.
-start=("$here/vm" --pool pool ${VM_FLAGS:-} nixos.img)
 # In the repository. The flake's package uses the VM in the current directory.
-if [ -e "$here/flake.nix" ]; then
-    cd "$here"
-    [ -n "${IN_NIX_SHELL:-}" ] || start=(nix develop -c "${start[@]}")
-fi
+[ ! -e "$here/flake.nix" ] || cd "$here"
 
 # The socket belongs to this user, so there is no host key to check.
 ssh=(ssh -o ProxyCommand="nc -U vsock-ssh.sock" -o StrictHostKeyChecking=no
@@ -19,18 +13,15 @@ ssh=(ssh -o ProxyCommand="nc -U vsock-ssh.sock" -o StrictHostKeyChecking=no
 
 answers() { "${ssh[@]}" true 2>/dev/null </dev/null; }
 
-vm=
 if ! answers && ! nc -w 1 -U vsock-ssh.sock >/dev/null 2>&1 </dev/null; then
-    echo "starting the VM, its console is in vm.log" >&2
-    nohup "${start[@]}" >vm.log 2>&1 </dev/null &
-    vm=$!
+    echo "vm-shell: no VM is running in $PWD" >&2
+    exit 1
 fi
 
 # While the guest boots, connections close or get no answer.
 for ((i = 0; ; i++)); do
     answers && break
-    if [ $i = 100 ] || { [ -n "$vm" ] && ! kill -0 $vm 2>/dev/null; }; then
-        [ -z "$vm" ] || tail -n 5 vm.log >&2
+    if [ $i = 100 ]; then
         echo "vm-shell: the VM does not answer" >&2
         exit 1
     fi

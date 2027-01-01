@@ -437,7 +437,7 @@
             pkgs.pahole
             (wulkan-host pkgs)
           ];
-          # For `make` and vm-shell.
+          # For `make`.
           VM_FLAGS = "--kernel ${kernel}/Image --share module";
           # A software Vulkan driver for wulkan-host, see the README.
           LAVAPIPE_ICD = "${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.aarch64.json";

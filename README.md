@@ -12,7 +12,7 @@ The disk keeps its changes between runs. Delete `nixos.img` to start over, and s
 
 ## Shells
 
-`./vm-shell` opens a root shell in the VM. If the VM is not running, it starts it in the background, with the console in `vm.log`. You can open as many shells as you like, and closing them leaves the VM running.
+`./vm-shell` opens a root shell in the VM. The VM must be running: start it with `make run`, or on a Mac with `macaway`. You can open as many shells as you like, and closing them leaves the VM running.
 
 ```sh
 ./vm-shell                      # a shell
@@ -100,7 +100,7 @@ Memory that the guest frees goes back to macOS within about 20 seconds: a virtio
 - With USB devices, it asks for your `sudo` password once, at the start. A device can be plugged in later, or again.
 - To see the desktop, run `result/bin/macaway-viewer macaway.json` once `macaway` says that the VM is up. The argument is the JSON file or its directory. Closing the viewer leaves the VM running.
 - Ctrl-C shuts the VM down, a second Ctrl-C kills it.
-- `macaway --kernel FILE macaway.json` starts another kernel than the one on the disk, to repair a VM whose new kernel does not boot. Save a kernel that works while the VM runs: `result/bin/vm-shell cat /run/booted-system/macaway-kernel/Image > good-kernel`. After you started it, go back to the last system with `nixos-rebuild switch --rollback` in the VM, and restart without `--kernel`. If the graphics module on the disk does not fit the kernel, the kernel refuses it, and there is no desktop, but `vm-shell` works. `vm` has the same option. For `vm-shell`, set `VM_FLAGS="--kernel FILE"`.
+- `macaway --kernel FILE macaway.json` starts another kernel than the one on the disk, to repair a VM whose new kernel does not boot. Save a kernel that works while the VM runs: `result/bin/vm-shell cat /run/booted-system/macaway-kernel/Image > good-kernel`. After you started it, go back to the last system with `nixos-rebuild switch --rollback` in the VM, and restart without `--kernel`. If the graphics module on the disk does not fit the kernel, the kernel refuses it, and there is no desktop, but `vm-shell` works. `vm` has the same option.
 - It runs `vm --no-terminal`, which drops the output of the VM's console. To see why a VM does not boot, start it with `make run`, as above.
 
 `vm` starts gvproxy and stops it when the VM ends. Its log is `$TMPDIR/vm-gvproxy.log`.
@@ -157,7 +157,7 @@ rmmod hello
 
 You can rebuild on the host while the VM runs, then `rmmod` and `insmod` again.
 
-The shell sets `VM_FLAGS` (options that `make run` and `vm-shell` give to `vm`: `--kernel` for the kernel to boot instead of the one on the disk, and `--share` for the directory to share with the guest), and `KDIR` (the kernel build directory for modules). To change kernel options, edit `kernel.config` and enter the shell again. The disk's `wulkan.ko` only fits the kernel on the disk, so rebuild the system as well if the options change kernel structures. A disk without a kernel, like that of `bootstrap-image`, boots libkrun's kernel (libkrunfw), which cannot load modules.
+The shell sets `VM_FLAGS` (options that `make run` gives to `vm`: `--kernel` for the kernel to boot instead of the one on the disk, and `--share` for the directory to share with the guest), and `KDIR` (the kernel build directory for modules). To change kernel options, edit `kernel.config` and enter the shell again. The disk's `wulkan.ko` only fits the kernel on the disk, so rebuild the system as well if the options change kernel structures. A disk without a kernel, like that of `bootstrap-image`, boots libkrun's kernel (libkrunfw), which cannot load modules.
 
 ## wulkan
 
