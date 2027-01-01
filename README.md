@@ -83,7 +83,7 @@ The virtual CPUs, `wulkan-host` and `viewer` run at a higher priority than the M
 
 libkrun handles up to 16 disk requests at the same time (`libkrun-parallel-disk-requests.patch`), through the Mac's file cache. Direct I/O is off, because a macOS bug makes it corrupt guest memory when it reads from a hole (a part without data) in the image ([UTM issue 4840](https://github.com/utmapp/UTM/issues/4840)). The swap file is the exception: it has no holes, and `vm` checks that.
 
-Memory that the guest frees goes back to macOS within about 20 seconds: a virtio balloon device reports free blocks of 4 MiB, and libkrun replaces them with fresh memory. Files that the guest read stay in its cache, which counts as used, until a program needs the memory. To give that back as well, run `echo 3 > /proc/sys/vm/drop_caches` in the guest as root. After many small files are deleted, part of the memory stays in use, because few whole blocks are free. `--memory` is still the most that the guest can use.
+Memory that the guest frees goes back to macOS within about 20 seconds: a virtio balloon device reports free blocks of 2 MiB, and libkrun replaces them with fresh memory. Files that the guest read stay in its cache, which counts as used, until a program needs the memory. To give that back as well, run `echo 3 > /proc/sys/vm/drop_caches` in the guest as root. After many small files are deleted, part of the memory stays in use, because few whole blocks are free. `--memory` is still the most that the guest can use.
 
 `nix develop .#kernel` and `make test` are Linux-only so far. `make test-mac` is the test for a Mac.
 
@@ -149,7 +149,7 @@ XDG_RUNTIME_DIR=/run/user/0 WLR_BACKENDS=headless WLR_RENDERER=pixman sway
 
 ## Own kernel and modules
 
-The VM boots the kernel on its disk, the flake's `kernel` package. It is Linux 7.4 with module support and one small patch (`kernel-wait-for-console.patch`), which makes the kernel wait for the console before it starts init. `kernel.config` lists every option it turns on, on top of `allnoconfig` (everything off), and covers only libkrun's virtual devices and what NixOS and wulkan need.
+The VM boots the kernel on its disk, the flake's `kernel` package. It is Linux 7.4 with module support and one small patch (`kernel-wait-for-console.patch`), which makes the kernel wait for the console before it starts init. `kernel.config` lists every option it turns on, on top of `allnoconfig` (everything off), and covers only libkrun's virtual devices and what NixOS and wulkan need. Its memory pages have 16 KiB, as on macOS, so x86 programs do not run, and neither do arm64 programs that were built only for 4 KiB pages.
 
 ```sh
 nix develop .#kernel   # the first time builds the kernel (the disk image needs it too)

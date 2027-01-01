@@ -147,8 +147,13 @@ in
       wulkanDmabufTest
     ];
 
-    # NixOS only tells the kernel where the firmware is if boot.kernel.enable is set.
+    # The most that a kernel with 16 KiB pages takes. NixOS sets 33, for its own kernel.
+    boot.kernel.sysctl."vm.mmap_rnd_bits" = 31;
+
     systemd.tmpfiles.rules = [
+      # Give free memory back to the host in blocks of 2^7 pages (2 MiB), not 32 MiB.
+      "w /sys/module/page_reporting/parameters/page_reporting_order - - - - 7"
+      # NixOS only tells the kernel where the firmware is if boot.kernel.enable is set.
       "w /sys/module/firmware_class/parameters/path - - - - ${config.hardware.firmware}/lib/firmware"
     ];
 
