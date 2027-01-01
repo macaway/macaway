@@ -301,9 +301,13 @@
         # Static libraries for other programs, with broken pkg-config files.
         postInstall = "rm -r $out/lib $out/include";
       };
-      # Shows the desktop of the VM started in the same directory. macawayd
-      # asks for no login, but the client wants the arguments.
-      viewer = darwin.writeShellScriptBin "viewer" ''
+      # Shows the desktop of the VM in the given directory, or in that of the
+      # given config. macawayd asks for no login, but the client wants the arguments.
+      macaway-viewer = darwin.writeShellScriptBin "macaway-viewer" ''
+        dir=''${1:?"missing. Usage: macaway-viewer CONFIG|DIRECTORY [option...]"}
+        shift
+        [ -d "$dir" ] || dir=$(dirname -- "$dir")
+        cd -- "$dir" || exit
         exec ${sdl-freerdp}/bin/sdl-freerdp /v:"$PWD/vsock-rdp.sock" /u:dummy /d:dummy /p:dummy /sec:rdp \
           /dynamic-resolution /w:1280 /h:800 /audio-mode:redirect +sdl-allow-screensaver \
           +auto-reconnect /auto-reconnect-max-retries:1000 /timeout:1000 \
@@ -395,13 +399,13 @@
         };
       };
       packages.aarch64-darwin = {
-        inherit bootstrap-image kosmickrisp viewer;
+        inherit bootstrap-image kosmickrisp macaway-viewer;
         wulkan-host = darwin-wulkan-host;
         default = darwin.symlinkJoin {
           name = "macaway";
           paths = [
             (darwin.writeScriptBin "macaway" ("#!${darwin.python3}/bin/python3\n" + builtins.readFile ./macaway.py))
-            viewer
+            macaway-viewer
             darwin-wulkan-host
             darwin-vm-tools
           ];
@@ -416,7 +420,7 @@
           darwin.e2fsprogs
           darwin.socat
           darwin-wulkan-host
-          viewer
+          macaway-viewer
         ];
         buildInputs = [
           (libkrun darwin)

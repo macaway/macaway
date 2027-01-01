@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Runs the VM on a Mac: vm, wulkan-host, and vm-usb for each USB device. Ctrl-C
-shuts the VM down, a second Ctrl-C kills it. Run viewer to see the desktop.
+shuts the VM down, a second Ctrl-C kills it. Run macaway-viewer to see the
+desktop.
 
 It works in the directory of CONFIG."""
 import argparse
 import fcntl
 import json
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -155,7 +157,7 @@ def run(config):
                         ready = True
                         if usb:
                             usb.stdin.write(b"\n")
-                        print("the VM is up, `viewer` shows its desktop", flush=True)
+                        print(f"the VM is up, `macaway-viewer {shlex.quote(os.getcwd())}` shows its desktop", flush=True)
                     # monotonic() and the guest's clock stand still while the Mac sleeps.
                     slept = time.time() - time.monotonic() - clock
                     clock += slept

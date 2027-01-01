@@ -130,7 +130,7 @@ printf '%s\0' "${MACAWAY_SESSION_ENV:-}" "${ARGUMENTS[@]}" > "${CHOICE}"
 systemctl start "${UNIT}"
 
 cat <<MSG
-The ${SESSION} session starts. Show it on the host with: viewer
+The ${SESSION} session starts. Show it on the host with: macaway-viewer DIRECTORY_OF_THE_VM
 
 Follow the session:   journalctl -fu ${UNIT}
 Follow macawayd:    journalctl --user -fu macawayd

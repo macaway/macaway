@@ -61,11 +61,11 @@ On an aarch64 Linux machine, `nix build .#nixos-disk` builds the same disk.
 The programs for the Mac are in the flake's default package:
 
 ```sh
-nix build                          # macaway, vm, vm-shell, vm-usb, wulkan-host and viewer in result/bin
+nix build                          # macaway, vm, vm-shell, vm-usb, wulkan-host and macaway-viewer in result/bin
 result/bin/macaway macaway.json    # or without the first step: nix run . -- macaway.json
 ```
 
-They need no `nix develop`, and work with the VM in the current directory. After you change their source, run `nix build` again. On Linux, the same package has all but `macaway` and `viewer`.
+They need no `nix develop`, and `vm`, `vm-shell` and `wulkan-host` work with the VM in the current directory. After you change their source, run `nix build` again. On Linux, the same package has all but `macaway` and `macaway-viewer`.
 
 The GitHub workflow `.github/workflows/build.yml` builds the disk, the kernel and the Mac programs for each push to `main`, to check that they build. It keeps no files, and starts no VM, because GitHub's runners cannot do that.
 
@@ -79,7 +79,7 @@ VM_POOL=pool make run
 
 `VM_POOL` is the memory for wulkan, see below. It needs `libkrun-macos-dax.patch`, which the flake applies: libkrun 2.0.0 cannot map that memory into the guest on macOS without it.
 
-The virtual CPUs, `wulkan-host` and `viewer` run at a higher priority than the Mac's other programs, so that a busy Mac does not slow the desktop down (`libkrun-macos-qos.patch` for the virtual CPUs). Leave one of the Mac's cores to macOS: with a virtual CPU for each core, the desktop stutters while all of them are busy. On an M1 Pro with 10 cores, 9 virtual CPUs have 98% of the throughput of 10.
+The virtual CPUs, `wulkan-host` and `macaway-viewer` run at a higher priority than the Mac's other programs, so that a busy Mac does not slow the desktop down (`libkrun-macos-qos.patch` for the virtual CPUs). Leave one of the Mac's cores to macOS: with a virtual CPU for each core, the desktop stutters while all of them are busy. On an M1 Pro with 10 cores, 9 virtual CPUs have 98% of the throughput of 10.
 
 libkrun handles up to 16 disk requests at the same time (`libkrun-parallel-disk-requests.patch`), through the Mac's file cache. Direct I/O is off, because a macOS bug makes it corrupt guest memory when it reads from a hole (a part without data) in the image ([UTM issue 4840](https://github.com/utmapp/UTM/issues/4840)). The swap file is the exception: it has no holes, and `vm` checks that.
 
@@ -104,7 +104,7 @@ Memory that the guest frees goes back to macOS within about 20 seconds: a virtio
 - `"nested_virt": true` lets the VM run virtual machines of its own with KVM. This needs an Apple M3 or newer. It is untested, because this project only had an M1 so far. If it works, the guest has `/dev/kvm`.
 - `"swap_mib": 8192` gives the VM 8 GiB of swap, so that it can work with less `memory_mib`. `macaway` writes the file `swap.img` next to the disk, which takes its full size on the SSD from the start. The guest first compresses unused memory (zswap), and moves what stays unused to the file. The file bypasses the Mac's file cache, and Time Machine leaves it out. Like the disk, it is not encrypted by the VM. To remove the swap, remove the setting and delete the file. For `vm`, the option is `--swap FILE`.
 - With USB devices, it asks for your `sudo` password once, at the start. A device can be plugged in later, or again.
-- To see the desktop, run `result/bin/viewer` in the directory of the VM once `macaway` says that the VM is up. Closing the viewer leaves the VM running.
+- To see the desktop, run `result/bin/macaway-viewer macaway.json` once `macaway` says that the VM is up. The argument is the JSON file or its directory. Closing the viewer leaves the VM running.
 - Ctrl-C shuts the VM down, a second Ctrl-C kills it.
 - `macaway --kernel FILE macaway.json` starts another kernel than the one on the disk, to repair a VM whose new kernel does not boot. Save a kernel that works while the VM runs: `result/bin/vm-shell cat /run/booted-system/macaway-kernel/Image > good-kernel`. After you started it, go back to the last system with `nixos-rebuild switch --rollback` in the VM, and restart without `--kernel`. If the graphics module on the disk does not fit the kernel, the kernel refuses it, and there is no desktop, but `vm-shell` works. For `vm` and `vm-shell`, set `VM_KERNEL=FILE`.
 - It runs `vm --no-terminal`, which drops the output of the VM's console. To see why a VM does not boot, start it with `make run`, as above.
@@ -199,23 +199,23 @@ nix run --inputs-from /etc/nixos macaway#wulkan-dmabuf-test    # two processes s
 
 ### Desktop
 
-Once `wulkan-host` connects, the guest starts a GNOME session of the user `user` on the virtual display. If the session ends, it starts again, and `sudo` needs no password. After the Mac slept, `macaway` sets the guest's clock. On a Mac, `viewer` shows it:
+Once `wulkan-host` connects, the guest starts a GNOME session of the user `user` on the virtual display. If the session ends, it starts again, and `sudo` needs no password. After the Mac slept, `macaway` sets the guest's clock. On a Mac, `macaway-viewer` shows it:
 
 ```sh
-viewer        # host terminal 3, also in `nix develop`, in the directory where the VM runs
+macaway-viewer .    # host terminal 3, also in `nix develop`; the directory where the VM runs, or its JSON file
 ```
 
 - The guest's display takes the size and refresh rate of the viewer's window.
 - Hold right Command and right Shift for the viewer's hotkeys: H lists them, N adds a window that is another monitor for the guest, X removes it, Return toggles fullscreen, G releases or captures the keyboard and mouse, and A shows the frame rate and latency.
-- `viewer /f` starts in fullscreen, where the Mac's Dock and menu bar stay hidden. The window covers the screen like a game's, without a space of its own in Mission Control. The green button in the title bar only makes the window larger.
-- While the mouse is in the window, the guest gets all shortcuts, also Command+Tab and those of Mission Control. The hot corners of the Mac still work. With `viewer /f /mouse:relative`, the mouse stays in the guest, and the hot corners no longer react. The guest then gets the mouse's raw motion, without the acceleration of macOS. GNOME's own acceleration still applies until you run `gsettings set org.gnome.desktop.peripherals.mouse accel-profile flat` in the guest.
-- In fullscreen, trackpad gestures with three or more fingers go to the guest: up opens GNOME's overview, and left or right changes the workspace. Meanwhile, the Mac's own gestures, its Dock, and its menu bar are off. To get them back, release the keyboard with right Command, right Shift, and G. `viewer -sdl-touchpad-gestures` leaves the gestures to the Mac.
-- `viewer /f +sdl-touchpad-raw` sends every finger on the trackpad to the guest, so GNOME also moves the pointer and scrolls. This includes `/mouse:relative`.
-- The clipboard and sound work in both systems. The guest gets the Mac's microphone with `viewer /microphone`. To turn one of them off for the guest, set `macaway.forwardSound = false;` or `macaway.forwardMicrophone = false;` in `/etc/nixos/configuration.nix`.
+- The first argument is always the directory or the JSON file, and the options below follow it. `macaway-viewer . /f` starts in fullscreen, where the Mac's Dock and menu bar stay hidden. The window covers the screen like a game's, without a space of its own in Mission Control. The green button in the title bar only makes the window larger.
+- While the mouse is in the window, the guest gets all shortcuts, also Command+Tab and those of Mission Control. The hot corners of the Mac still work. With `macaway-viewer . /f /mouse:relative`, the mouse stays in the guest, and the hot corners no longer react. The guest then gets the mouse's raw motion, without the acceleration of macOS. GNOME's own acceleration still applies until you run `gsettings set org.gnome.desktop.peripherals.mouse accel-profile flat` in the guest.
+- In fullscreen, trackpad gestures with three or more fingers go to the guest: up opens GNOME's overview, and left or right changes the workspace. Meanwhile, the Mac's own gestures, its Dock, and its menu bar are off. To get them back, release the keyboard with right Command, right Shift, and G. `macaway-viewer . -sdl-touchpad-gestures` leaves the gestures to the Mac.
+- `macaway-viewer . /f +sdl-touchpad-raw` sends every finger on the trackpad to the guest, so GNOME also moves the pointer and scrolls. This includes `/mouse:relative`.
+- The clipboard and sound work in both systems. The guest gets the Mac's microphone with `macaway-viewer . /microphone`. To turn one of them off for the guest, set `macaway.forwardSound = false;` or `macaway.forwardMicrophone = false;` in `/etc/nixos/configuration.nix`.
 - The Mac stays awake while a program in the guest asks for that, for example a video player.
 - If the VM or `wulkan-host` restarts, the viewer connects again.
 
-The viewer is the SDL client of [our FreeRDP fork](https://github.com/macaway/freerdp), which draws with Metal. The fork is based on [weaselway's](https://github.com/weaselway/freerdp). `sdl3-cocoa-relative-cursor.patch` lets SDL show the Mac's own cursor with `/mouse:relative`, and the viewer moves it to the guest's pointer. `sdl3-cocoa-fullscreen-notch.patch` keeps fullscreen below the notch of a MacBook. `viewer` passes its arguments on to it, for example `/w:2560 /h:1440`. If the Mac's screen is in HDR mode, the guest's display supports HDR too. Turn it on in GNOME's Settings under Displays. With `/hdr:always`, it also works on other screens, tone mapped by the viewer.
+The viewer is the SDL client of [our FreeRDP fork](https://github.com/macaway/freerdp), which draws with Metal. The fork is based on [weaselway's](https://github.com/weaselway/freerdp). `sdl3-cocoa-relative-cursor.patch` lets SDL show the Mac's own cursor with `/mouse:relative`, and the viewer moves it to the guest's pointer. `sdl3-cocoa-fullscreen-notch.patch` keeps fullscreen below the notch of a MacBook. `macaway-viewer` passes its other arguments on to it, for example `/w:2560 /h:1440`. If the Mac's screen is in HDR mode, the guest's display supports HDR too. Turn it on in GNOME's Settings under Displays. With `/hdr:always`, it also works on other screens, tone mapped by the viewer.
 
 The pictures reach the Mac's screen without a copy:
 
