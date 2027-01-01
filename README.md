@@ -231,7 +231,7 @@ macOS lets every program of the Mac open these IOSurfaces by their number, so ot
 - The shell and OpenGL programs use zink (Mesa's OpenGL on Vulkan) on Venus. GTK programs use Venus directly.
 - Programs pass their windows to the shell, and the shell its frames to the display, as dma-bufs (handles to GPU memory). The pictures stay in GPU memory.
 - The VM's Mesa is the branch `mesa-26.3.3-macaway` of [our Mesa fork](https://github.com/macaway/mesa): the release that nixpkgs has, with fixes for zink and Venus. The commit messages explain them. The fork's [MACAWAY.md](https://github.com/macaway/mesa/blob/main/MACAWAY.md) describes how to change it, and how to follow new releases of Mesa.
-- `mutter-background-monitors-changed.patch` redraws the workspace backgrounds in the overview when the window size changes.
+- `mutter/0003-background-*.patch` redraws the workspace backgrounds in the overview when the window size changes.
 
 To change the session, set `macaway.session` in `/etc/nixos/configuration.nix`, or start another one by hand as the user `user`:
 
