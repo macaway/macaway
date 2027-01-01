@@ -37,7 +37,8 @@ void audio_out_free(struct audio_out *audio_out);
 /*
  * Opens the audin channel on @vcm and forwards the client's microphone to
  * PipeWire. NULL on failure. The connection to PipeWire is what makes the
- * microphone exist there, so it is held for as long as this lives.
+ * microphone exist there, so it is held from when the client has opened its
+ * own until this is freed.
  */
 struct audio_in *audio_in_new(HANDLE vcm);
 void audio_in_free(struct audio_in *audio_in);

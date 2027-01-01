@@ -112,9 +112,9 @@ connect_retrying(const char *env_var, const char *default_addr, GCancellable *ca
                 g_warning("TCP_NODELAY failed: %s", error->message);
 
             /* Close with RST, not FIN. protocol-simple only drops a client on
-             * HUP or ERR, or when recv() in its process callback sees EOF. An
-             * idle microphone node is suspended and never reads, so after a FIN
-             * its node stayed in the graph for good. */
+             * HUP or ERR, or when recv() in its process callback sees EOF. A
+             * suspended microphone node never reads, so after a FIN its node
+             * stayed in the graph for good. */
             if (setsockopt(g_socket_get_fd(g_socket_connection_get_socket(connection)),
                            SOL_SOCKET, SO_LINGER, &(struct linger){ .l_onoff = 1 },
                            sizeof(struct linger)) < 0)
@@ -613,11 +613,12 @@ audio_out_free(struct audio_out *audio_out)
 /* Capture: audin -> PipeWire protocol-simple                          */
 /* ------------------------------------------------------------------ */
 
-/* A thread keeps a connection to the capture server up, and on_audin_data(),
+/* Once the client has opened its microphone, which a client without one never
+ * does, a thread keeps a connection to the capture server up. on_audin_data(),
  * on the thread that audin's Open() starts, writes the client's samples to
  * it. Hence the lock around the connection.
  *
- * The connection is held for as long as the peer is there, not only while
+ * From then on the connection is held until the peer goes, not only while
  * samples flow: protocol-simple creates its stream per connected client, so
  * the connection is what makes the microphone exist in PipeWire's graph.
  * Dropping it between utterances would make the device come and go in every
@@ -633,12 +634,6 @@ struct audio_in {
 };
 
 static AUDIO_FORMAT audio_in_format = { WAVE_FORMAT_PCM, 1, 44100, 88200, 2, 16, 0, NULL };
-
-static UINT
-on_audin_receive_version(audin_server_context *context, const SNDIN_VERSION *version)
-{
-    return CHANNEL_RC_OK;
-}
 
 /* The client said which capture formats it has; ask it to open ours. We only
  * advertise the one, so there is nothing to choose, only to check that the
@@ -670,17 +665,6 @@ on_audin_receive_formats(audin_server_context *context, const SNDIN_FORMATS *for
 }
 
 static UINT
-on_audin_open_reply(audin_server_context *context, const SNDIN_OPEN_REPLY *open_reply)
-{
-    if (open_reply->Result != 0)
-        g_warning("client rejected capture Open (0x%x)", open_reply->Result);
-    else
-        g_message("the client's microphone is open");
-
-    return CHANNEL_RC_OK;
-}
-
-static UINT
 on_audin_incoming_data(audin_server_context *context, const SNDIN_DATA_INCOMING *data_incoming)
 {
     return CHANNEL_RC_OK;
@@ -696,7 +680,10 @@ on_audin_data(audin_server_context *context, const SNDIN_DATA *data)
     size_t bytes = Stream_GetRemainingLength(data->Data);
     g_autoptr(GMutexLocker) locker = g_mutex_locker_new(&audio_in->source_lock);
 
-    if (audio_in->source && bytes > 0) {
+    /* Dropped if PipeWire does not keep up: waiting here would fill audin's
+     * queue, which has no limit. */
+    if (audio_in->source && bytes > 0 &&
+        g_socket_condition_check(g_socket_connection_get_socket(audio_in->source), G_IO_OUT)) {
         GOutputStream *out = g_io_stream_get_output_stream(G_IO_STREAM(audio_in->source));
         g_autoptr(GError) error = NULL;
 
@@ -750,6 +737,10 @@ audio_in_thread(gpointer data)
             if (!source)
                 break;
 
+            /* Limits the delay if PipeWire falls behind. */
+            g_socket_set_option(g_socket_connection_get_socket(source), SOL_SOCKET, SO_SNDBUF,
+                                16384, NULL);
+
             g_mutex_lock(&audio_in->source_lock);
             audio_in->source = source;
             g_mutex_unlock(&audio_in->source_lock);
@@ -764,12 +755,33 @@ audio_in_thread(gpointer data)
     return NULL;
 }
 
+/* On audin's thread, which Close() joins. */
+static UINT
+on_audin_open_reply(audin_server_context *context, const SNDIN_OPEN_REPLY *open_reply)
+{
+    struct audio_in *audio_in = context->userdata;
+    g_autoptr(GError) error = NULL;
+
+    if (open_reply->Result != 0) {
+        g_warning("client rejected capture Open (0x%x)", open_reply->Result);
+        return CHANNEL_RC_OK;
+    }
+    if (audio_in->thread)
+        return CHANNEL_RC_OK;
+
+    g_message("the client's microphone is open");
+    audio_in->thread = g_thread_try_new("audio-in", audio_in_thread, audio_in, &error);
+    if (!audio_in->thread)
+        g_warning("cannot start the capture thread: %s", error->message);
+
+    return CHANNEL_RC_OK;
+}
+
 struct audio_in *
 audio_in_new(HANDLE vcm)
 {
     struct audio_in *audio_in;
     audin_server_context *audin;
-    g_autoptr(GError) error = NULL;
 
     if (!vcm || vcm == INVALID_HANDLE_VALUE)
         return NULL;
@@ -787,7 +799,7 @@ audio_in_new(HANDLE vcm)
 
     audin->userdata = audio_in;
     audin->serverVersion = SNDIN_VERSION_Version_2;
-    audin->ReceiveVersion = on_audin_receive_version;
+    /* ReceiveVersion stays FreeRDP's, which sends our formats. */
     audin->ReceiveFormats = on_audin_receive_formats;
     audin->OpenReply = on_audin_open_reply;
     audin->IncomingData = on_audin_incoming_data;
@@ -803,10 +815,6 @@ audio_in_new(HANDLE vcm)
         return NULL;
     }
 
-    audio_in->thread = g_thread_try_new("audio-in", audio_in_thread, audio_in, &error);
-    if (!audio_in->thread)
-        g_warning("cannot start the capture thread: %s", error->message);
-
     g_message("capture channel ready");
 
     return audio_in;
@@ -819,11 +827,11 @@ audio_in_free(struct audio_in *audio_in)
         return;
 
     g_cancellable_cancel(audio_in->cancellable);
+    /* After Close() no callback starts the thread or uses the connection. */
+    audio_in->audin->Close(audio_in->audin);
     if (audio_in->thread)
         g_thread_join(audio_in->thread);
 
-    /* After Close() no Data callback can race us for the connection. */
-    audio_in->audin->Close(audio_in->audin);
     audin_server_context_free(audio_in->audin);
 
     g_clear_object(&audio_in->source);

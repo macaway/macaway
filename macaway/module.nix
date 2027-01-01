@@ -48,8 +48,8 @@ in
       type = lib.types.bool;
       default = true;
       description = ''
-        Give the guest a microphone, which records the host's if the viewer
-        runs with `/microphone`.
+        Give the guest the host's microphone while a viewer with `/microphone`
+        is connected.
       '';
     };
 
