@@ -71,13 +71,7 @@ The GitHub workflow `.github/workflows/build.yml` builds the disk, the kernel an
 
 `make test-mac` checks on a Mac that the VM works: it builds a fresh disk, boots it with `macaway`, and checks that GNOME starts and that OpenGL uses the Mac's GPU. The disk build takes about 20 minutes and 25 GB of free space. `make test-mac DISK=nixos.img` tests a copy of an existing disk instead, in less than a minute. The copy takes no space, and the disk itself does not change.
 
-`nix develop` and `make run` also work on a Mac, with the memory for wulkan as a variable:
-
-```sh
-VM_POOL=pool make run
-```
-
-`VM_POOL` is the memory for wulkan, see below. It needs `libkrun-macos-dax.patch`, which the flake applies: libkrun 2.0.0 cannot map that memory into the guest on macOS without it.
+`nix develop` and `make run` also work on a Mac. `make run` starts `vm` with `--pool pool`, the memory for wulkan, see below. It needs `libkrun-macos-dax.patch`, which the flake applies: libkrun 2.0.0 cannot map that memory into the guest on macOS without it.
 
 The virtual CPUs, `wulkan-host` and `macaway-viewer` run at a higher priority than the Mac's other programs, so that a busy Mac does not slow the desktop down (`libkrun-macos-qos.patch` for the virtual CPUs). Leave one of the Mac's cores to macOS: with a virtual CPU for each core, the desktop stutters while all of them are busy. On an M1 Pro with 10 cores, 9 virtual CPUs have 98% of the throughput of 10.
 
@@ -106,7 +100,7 @@ Memory that the guest frees goes back to macOS within about 20 seconds: a virtio
 - With USB devices, it asks for your `sudo` password once, at the start. A device can be plugged in later, or again.
 - To see the desktop, run `result/bin/macaway-viewer macaway.json` once `macaway` says that the VM is up. The argument is the JSON file or its directory. Closing the viewer leaves the VM running.
 - Ctrl-C shuts the VM down, a second Ctrl-C kills it.
-- `macaway --kernel FILE macaway.json` starts another kernel than the one on the disk, to repair a VM whose new kernel does not boot. Save a kernel that works while the VM runs: `result/bin/vm-shell cat /run/booted-system/macaway-kernel/Image > good-kernel`. After you started it, go back to the last system with `nixos-rebuild switch --rollback` in the VM, and restart without `--kernel`. If the graphics module on the disk does not fit the kernel, the kernel refuses it, and there is no desktop, but `vm-shell` works. For `vm` and `vm-shell`, set `VM_KERNEL=FILE`.
+- `macaway --kernel FILE macaway.json` starts another kernel than the one on the disk, to repair a VM whose new kernel does not boot. Save a kernel that works while the VM runs: `result/bin/vm-shell cat /run/booted-system/macaway-kernel/Image > good-kernel`. After you started it, go back to the last system with `nixos-rebuild switch --rollback` in the VM, and restart without `--kernel`. If the graphics module on the disk does not fit the kernel, the kernel refuses it, and there is no desktop, but `vm-shell` works. `vm` has the same option. For `vm-shell`, set `VM_FLAGS="--kernel FILE"`.
 - It runs `vm --no-terminal`, which drops the output of the VM's console. To see why a VM does not boot, start it with `make run`, as above.
 
 `vm` starts gvproxy and stops it when the VM ends. Its log is `$TMPDIR/vm-gvproxy.log`.
@@ -163,7 +157,7 @@ rmmod hello
 
 You can rebuild on the host while the VM runs, then `rmmod` and `insmod` again.
 
-The shell sets `VM_KERNEL` (the kernel that `vm` boots instead of the one on the disk), `VM_SHARE` (the directory `vm` shares with the guest), and `KDIR` (the kernel build directory for modules). To change kernel options, edit `kernel.config` and enter the shell again. The disk's `wulkan.ko` only fits the kernel on the disk, so rebuild the system as well if the options change kernel structures. A disk without a kernel, like that of `bootstrap-image`, boots libkrun's kernel (libkrunfw), which cannot load modules.
+The shell sets `VM_FLAGS` (options that `make run` and `vm-shell` give to `vm`: `--kernel` for the kernel to boot instead of the one on the disk, and `--share` for the directory to share with the guest), and `KDIR` (the kernel build directory for modules). To change kernel options, edit `kernel.config` and enter the shell again. The disk's `wulkan.ko` only fits the kernel on the disk, so rebuild the system as well if the options change kernel structures. A disk without a kernel, like that of `bootstrap-image`, boots libkrun's kernel (libkrunfw), which cannot load modules.
 
 ## wulkan
 
@@ -173,7 +167,7 @@ On a Mac (macOS 26):
 
 ```sh
 nix develop
-VM_POOL=pool make run                                 # host terminal 1
+make run                                              # host terminal 1
 wulkan-host pool                                      # host terminal 2, also in `nix develop`
 ```
 
@@ -263,9 +257,9 @@ The host is virglrenderer's Venus renderer (the part of QEMU's virtio-gpu that r
 
 The image builds `wulkan.ko` and the daemon `wulkand` for the flake's kernel, from [our fork](https://github.com/macaway/wulkand), which runs in this VM instead of WSL. On boot, the `wulkand` service loads the module and waits for a host on vsock port 6432. Once one connects, `/dev/dri/renderD128` and a virtual display (`card0`) appear. With libkrun's kernel the service is skipped.
 
-`vm` provides the two things wulkand needs: port 6432 as the socket `vsock-wulkan.sock`, and with `VM_POOL` set, a directory shared with the guest as memory that both sides map (the "pool", a virtiofs DAX window). The pool is at most 4 GiB (`macaway.wulkan.poolSize`), shared by all guest programs. It uses the Mac's memory only for the parts that were used once. Every 10 seconds, `wulkan-host` logs how much of the pool is in use, and how much was ever used.
+`vm` provides the two things wulkand needs: port 6432 as the socket `vsock-wulkan.sock`, and with `--pool DIR`, a directory shared with the guest as memory that both sides map (the "pool", a virtiofs DAX window). The pool is at most 4 GiB (`macaway.wulkan.poolSize`), shared by all guest programs. It uses the Mac's memory only for the parts that were used once. Every 10 seconds, `wulkan-host` logs how much of the pool is in use, and how much was ever used.
 
-On a Mac, the pool is not a file on the disk (macOS can still swap it out, like all memory): `wulkan-host` creates it as shared memory, and libkrun maps this memory in place of the file in `VM_POOL`, which stays empty (`libkrun-macos-shared-memory.patch`). On Linux, use a directory on a tmpfs, for example `VM_POOL=/dev/shm/pool`.
+On a Mac, the pool is not a file on the disk (macOS can still swap it out, like all memory): `wulkan-host` creates it as shared memory, and libkrun maps this memory in place of the file in the pool's directory, which stays empty (`libkrun-macos-shared-memory.patch`). On Linux, use a directory on a tmpfs, for example `VM_FLAGS="$VM_FLAGS --pool /dev/shm/pool" make run`.
 
 To update wulkan or the renderer, push to its fork and run `nix flake update wulkan virglrenderer`. `virglrenderer-pipeline-failures.patch` may need changes then.
 

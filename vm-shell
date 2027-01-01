@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Opens a root shell in the VM, or runs a command there: vm-shell [COMMAND...]
-# If the VM is not running, starts it in the background. `vm-shell poweroff` stops it.
+# If the VM is not running, starts it in the background, with the options of `vm`
+# in VM_FLAGS. `vm-shell poweroff` stops it.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-start=("$here/vm" nixos.img)
+# VM_FLAGS is not quoted, as it can have several options.
+start=("$here/vm" --pool pool ${VM_FLAGS:-} nixos.img)
 # In the repository. The flake's package uses the VM in the current directory.
 if [ -e "$here/flake.nix" ]; then
     cd "$here"
@@ -19,7 +21,6 @@ answers() { "${ssh[@]}" true 2>/dev/null </dev/null; }
 
 vm=
 if ! answers && ! nc -w 1 -U vsock-ssh.sock >/dev/null 2>&1 </dev/null; then
-    export VM_POOL="${VM_POOL:-pool}"
     echo "starting the VM, its console is in vm.log" >&2
     nohup "${start[@]}" >vm.log 2>&1 </dev/null &
     vm=$!

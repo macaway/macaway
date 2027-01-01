@@ -111,14 +111,13 @@ def make_swap(path, size):
     subprocess.call(["tmutil", "addexclusion", path], stdout=subprocess.DEVNULL)  # no backups
 
 
-def run(config):
+def run(config, kernel):
     check_disk(config["disk"])
     swap = []
     if config["swap_mib"]:
         path = os.path.join(os.path.dirname(config["disk"]), "swap.img")
         make_swap(path, config["swap_mib"] << 20)
         swap = ["--swap", path]
-    env = dict(os.environ, VM_POOL="pool")
 
     # `kill` and closing the terminal are like Ctrl-C.
     signal.signal(signal.SIGTERM, signal.default_int_handler)
@@ -127,7 +126,7 @@ def run(config):
 
     def start(*command):
         # In a session of its own, or Ctrl-C would reach it too.
-        p = subprocess.Popen(command, start_new_session=True, env=env, stdin=subprocess.DEVNULL)
+        p = subprocess.Popen(command, start_new_session=True, stdin=subprocess.DEVNULL)
         children.append(p)
         return p
 
@@ -140,7 +139,8 @@ def run(config):
             sys.exit("no root for the USB devices")
     try:
         vm = start(f"{BIN}/vm", "--no-terminal", "--cpus", str(config["cpus"]), "--memory", str(config["memory_mib"]),
-                   *["--nested-virt"] * config["nested_virt"], *swap, config["disk"])
+                   "--pool", "pool", *["--nested-virt"] * config["nested_virt"], *swap,
+                   *(["--kernel", kernel] if kernel else []), config["disk"])
         wulkan = None
         ready = stopping = poweroff = False
         clock = time.time() - time.monotonic()
@@ -196,9 +196,9 @@ def main():
     if args.kernel:
         if not os.path.isfile(args.kernel):
             sys.exit(f"{args.kernel}: no such file")
-        os.environ["VM_KERNEL"] = os.path.abspath(args.kernel)
+        args.kernel = os.path.abspath(args.kernel)
     os.chdir(os.path.dirname(os.path.abspath(args.config)))
-    return run(config)
+    return run(config, args.kernel)
 
 
 try:

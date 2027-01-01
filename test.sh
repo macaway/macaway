@@ -21,11 +21,10 @@ socat -u UNIX-LISTEN:vsock-host.sock,unlink-early CREATE:"$tmp/from-guest" &
 mkfifo "$tmp/in"
 rm -f vsock-guest.sock vsock-wulkan.sock vsock-ssh.sock
 if [ -n "${KDIR:-}" ]; then
-    export VM_POOL="$tmp/pool"
-    mkdir "$VM_POOL"
-    VK_DRIVER_FILES=$LAVAPIPE_ICD wulkan-host "$VM_POOL" >"$tmp/host" 2>&1 &
+    mkdir "$tmp/pool"
+    VK_DRIVER_FILES=$LAVAPIPE_ICD wulkan-host "$tmp/pool" >"$tmp/host" 2>&1 &
 fi
-timeout 300 script -qfec './vm test.img' /dev/null <"$tmp/in" >"$tmp/out" 2>&1 &
+timeout 300 script -qfec "./vm --pool '$tmp/pool' ${VM_FLAGS:-} test.img" /dev/null <"$tmp/in" >"$tmp/out" 2>&1 &
 vm=$!
 exec 3>"$tmp/in"
 for _ in $(seq 300); do

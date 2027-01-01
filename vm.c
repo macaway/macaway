@@ -193,7 +193,17 @@ static int start_passt(void) {
 #endif
 
 static void usage(const char *name) {
-    fprintf(stderr, "usage: %s [--cpus N] [--memory MIB] [--no-terminal] [--nested-virt] [--swap FILE] DISK\n", name);
+    fprintf(stderr,
+            "usage: %s [OPTION...] DISK\n"
+            "  --cpus N        virtual CPUs (4)\n"
+            "  --memory MIB    memory (4096)\n"
+            "  --no-terminal   drop the output of the console\n"
+            "  --nested-virt   let the guest use KVM\n"
+            "  --swap FILE     swap for the guest\n"
+            "  --kernel FILE   start this kernel instead of the one on the disk\n"
+            "  --share DIR     share DIR with the guest, read-only, as virtiofs \"share\"\n"
+            "  --pool DIR      memory that the guest shares with wulkan-host\n",
+            name);
     exit(2);
 }
 
@@ -204,17 +214,23 @@ int main(int argc, char **argv) {
         {"no-terminal", no_argument, NULL, 'n'},
         {"nested-virt", no_argument, NULL, 'v'},
         {"swap", required_argument, NULL, 's'},
+        {"kernel", required_argument, NULL, 'k'},
+        {"share", required_argument, NULL, 'd'},
+        {"pool", required_argument, NULL, 'p'},
         {NULL, 0, NULL, 0},
     };
     int cpus = 4, memory = 4096;
     bool terminal = true, nested_virt = false;
-    const char *swap = NULL;
+    const char *swap = NULL, *kernel = NULL, *share = NULL, *pool = NULL;
     for (int o; (o = getopt_long(argc, argv, "", options, NULL)) != -1;) {
         if (o == 'c') cpus = atoi(optarg);
         else if (o == 'm') memory = atoi(optarg);
         else if (o == 'n') terminal = false;
         else if (o == 'v') nested_virt = true;
         else if (o == 's') swap = optarg;
+        else if (o == 'k') kernel = optarg;
+        else if (o == 'd') share = optarg;
+        else if (o == 'p') pool = optarg;
         else usage(argv[0]);
     }
     if (optind != argc - 1 || cpus < 1 || cpus > UINT8_MAX || memory < 1) usage(argv[0]);
@@ -240,8 +256,6 @@ int main(int argc, char **argv) {
         }
     }
 
-    // Optional: boot this kernel instead of the disk's.
-    const char *kernel = getenv("VM_KERNEL");
     char disk_kernel[1024];
     bool from_disk = !kernel && read_disk_kernel(disk, disk_kernel, sizeof(disk_kernel));
     if (from_disk) kernel = disk_kernel;
@@ -275,14 +289,11 @@ int main(int argc, char **argv) {
     krun_balloon_device_set_free_page_reporting_mode(balloon, KRUN_FREE_PAGE_REPORTING_MODE_REPLACE);
     krun_mmio_device_manager_add(devices, balloon);
 
-    // Optional: share this directory with the guest, read-only, as virtiofs "share".
-    const char *share = getenv("VM_SHARE");
     if (share) {
         KrunFsDevice fs = CHECK(krun_fs_device_new_read_only(KRUN_STR("share"), KRUN_PATH(share), &err));
         krun_mmio_device_manager_add(devices, fs);
     }
-    // Optional: memory that wulkand shares with its host, as files in this directory.
-    const char *pool = getenv("VM_POOL");
+    // The memory is files in this directory.
     if (pool) {
         if (mkdir(pool, 0700) < 0 && errno != EEXIST) die(pool);
         KrunFsDevice fs = CHECK(krun_fs_device_new(KRUN_STR("wulkan"), KRUN_PATH(pool), &err));

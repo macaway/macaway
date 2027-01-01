@@ -1,5 +1,7 @@
 # Run inside `nix develop`.
 DISK_SIZE ?= 8G
+# More options for `vm`, which `nix develop .#kernel` sets.
+VM_FLAGS ?=
 
 all: vm vm-usb nixos.img
 
@@ -22,7 +24,7 @@ nixos.img:
 	mv $@.tmp $@
 
 run: all
-	./vm nixos.img
+	./vm --pool pool $(VM_FLAGS) nixos.img
 
 test: vm
 	./test.sh

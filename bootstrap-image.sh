@@ -37,10 +37,10 @@ cd "$tmp" # for the sockets of `vm`
 mkfs.ext4 -q -d "$BOOTSTRAP_ROOT" build.img 60G
 mkdir out
 
-# VM_POOL is the one directory that the guest can write to. Through the pipe, the
+# The pool is the one directory that the guest can write to. Through the pipe, the
 # console leaves the terminal's settings alone, but libkrun adds a prefix to each line.
-env -u VM_KERNEL VM_SHARE="$REPO" VM_POOL=out \
-    vm --cpus "$(nproc --ignore=1)" --memory 8192 build.img </dev/null > >(sed -u 's/^\[[^ ]* ERROR init_or_kernel\] //') 2>&1 &
+vm --cpus "$(nproc --ignore=1)" --memory 8192 --share "$REPO" --pool out build.img \
+    </dev/null > >(sed -u 's/^\[[^ ]* ERROR init_or_kernel\] //') 2>&1 &
 vm=$!
 wait "$vm" || true # the guest's exit code does not reach the host
 vm=
