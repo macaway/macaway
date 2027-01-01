@@ -63,6 +63,24 @@ in
       autoResize = true;
     };
 
+    # The disk of `vm --swap`. Not in swapDevices, as the boot would wait for it
+    # when the VM has none.
+    services.udev.extraRules = ''
+      SUBSYSTEM=="block", ATTR{serial}=="swap", TAG+="systemd", ENV{SYSTEMD_WANTS}+="macaway-swap.service"
+    '';
+    systemd.services.macaway-swap = {
+      restartIfChanged = false;
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      # No --discard: it would make holes in the file on the host, see vm.c.
+      script = ''
+        ${pkgs.util-linux}/bin/mkswap /dev/disk/by-id/virtio-swap
+        ${pkgs.util-linux}/bin/swapon /dev/disk/by-id/virtio-swap
+      '';
+    };
+
     # The iptables firewall needs xt_pkttype, which the libkrunfw kernel lacks.
     networking.nftables.enable = true;
     networking.dhcpcd.denyInterfaces = [ "dummy0" ];
